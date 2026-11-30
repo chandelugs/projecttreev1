@@ -39,8 +39,10 @@ export function mountProjects(root) {
     const health = el('span', { class: 'project-health' });
     if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
     health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
-    // A project with no tasks yet is outlined in red so it stands out as unplanned.
-    const open = el('button', { class: 'project-open' + (!p.archived && !(s.task > 0) ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
+    // Outlined in red when nothing is left to do: no tasks at all, or every task is done.
+    // (openTasks is missing only if the server is on an older version; then fall back to "no tasks".)
+    const idle = s.openTasks === undefined ? !(s.task > 0) : s.openTasks === 0;
+    const open = el('button', { class: 'project-open' + (!p.archived && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name', text: p.name }),
       p.notionId ? el('span', { class: 'project-id', text: p.notionId }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,

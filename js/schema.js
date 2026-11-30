@@ -58,9 +58,10 @@ export function deadlineBucket(card, today = todayISO()) {
 // Health of a set of cards, read from their deadlines and priorities.
 export function summarise(cards) {
   const today = todayISO();
-  const s = { requirement: 0, task: 0, overdue: 0, highOpen: 0, nextDue: '' };
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
   for (const c of cards) {
     s[c.type] = (s[c.type] || 0) + 1;
+    if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
     if (isOverdue(c, today)) s.overdue++;
     if (c.priority === 'high') s.highOpen++;

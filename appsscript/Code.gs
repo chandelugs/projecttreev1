@@ -132,9 +132,10 @@ function toCard_(r) {
   return c;
 }
 function summarise_(cards, today) {
-  const s = { requirement: 0, task: 0, overdue: 0, highOpen: 0, nextDue: '' };
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
   cards.forEach(function (c) {
     s[c.type] = (s[c.type] || 0) + 1;
+    if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') return;
     if (c.due && c.due < today) s.overdue++;
     if (c.priority === 'high') s.highOpen++;
