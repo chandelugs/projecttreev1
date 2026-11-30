@@ -8,7 +8,7 @@
  * Deploy as a web app: Execute as "Me", access "Anyone within <your domain>".
  */
 const TABS = {
-  Projects: ['id', 'name', 'description', 'archived', 'createdAt', 'createdBy'],
+  Projects: ['id', 'name', 'description', 'archived', 'critical', 'createdAt', 'createdBy'],
   Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'notes', 'completedAt', 'updatedAt', 'updatedBy'],
   Views: ['email', 'projectId', 'view', 'updatedAt'],
   People: ['email', 'canCreate', 'admin', 'firstSeen'],
@@ -183,7 +183,7 @@ function updateProject(id, patch) {
     need_(p, 'That project no longer exists.');
     Object.keys(patch).forEach(function (k) {
       if (['id', '_row', 'createdAt', 'createdBy', 'summary'].indexOf(k) >= 0) return;
-      p[k] = k === 'archived' ? !!patch[k] : String(patch[k]).trim();
+      p[k] = (k === 'archived' || k === 'critical') ? !!patch[k] : String(patch[k]).trim();
     });
     need_(p.name, 'Give the project a name.');
     delete p.createdAt; // leave the original timestamp cell as it is
