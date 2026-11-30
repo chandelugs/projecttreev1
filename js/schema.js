@@ -18,6 +18,8 @@ export const PRIORITIES = [
 // What a project holds besides its cards. Add a row to add a detail.
 export const PROJECT_FIELDS = [
   { id: 'name', label: 'Project name', kind: 'text', required: true },
+  // Matches the "Project ID" of the same project in Notion, so the two records can be paired up later.
+  { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text' },
   { id: 'description', label: 'Description', kind: 'textarea' },
 ];
 // The team. Edit this list to add or remove assignees.

@@ -148,7 +148,12 @@ function boot() {
   const me = me_();
   const cards = table_('Cards').rows, today = today_();
   const projects = table_('Projects').rows.map(function (p) {
-    return { id: p.id, name: p.name, description: p.description || '', archived: archived_(p), summary: summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today) };
+    // Every project detail in the Sheet is passed through, so new details need no change here.
+    const out = {};
+    Object.keys(p).forEach(function (k) { if (['_row', 'createdAt', 'createdBy'].indexOf(k) < 0) out[k] = p[k]; });
+    out.archived = archived_(p);
+    out.summary = summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today);
+    return out;
   });
   return { me: me, projects: projects };
 }
@@ -182,9 +187,15 @@ function updateProject(id, patch) {
     need_(p.name, 'Give the project a name.');
     delete p.createdAt; // leave the original timestamp cell as it is
     const keep = t.headers.indexOf('createdAt');
-    const row = t.headers.map(function (h, i) { return i === keep ? null : (p[h] === undefined ? '' : safe_(p[h])); });
-    Object.keys(p).forEach(function (k) { if (k !== '_row' && t.headers.indexOf(k) < 0 && /^[A-Za-z]\w{0,30}$/.test(k)) { t.headers.push(k); t.sh.getRange(1, t.headers.length).setValue(k); row.push(safe_(p[k])); } });
-    row.forEach(function (v, i) { if (v !== null) t.sh.getRange(p._row, i + 1).setValue(v); });
+    const row = t.headers.map(function (h, i) { return i === keep ? null : (p[h] === undefined ? '' : p[h]); });
+    Object.keys(p).forEach(function (k) { if (k !== '_row' && t.headers.indexOf(k) < 0 && /^[A-Za-z]\w{0,30}$/.test(k)) { t.headers.push(k); t.sh.getRange(1, t.headers.length).setValue(k); row.push(p[k]); } });
+    // Project details are stored as plain text, so an ID such as "0042" keeps its zeros and nothing runs as a formula.
+    row.forEach(function (v, i) {
+      if (v === null) return;
+      const cell = t.sh.getRange(p._row, i + 1);
+      if (typeof v === 'string') cell.setNumberFormat('@');
+      cell.setValue(v);
+    });
     return true;
   });
 }

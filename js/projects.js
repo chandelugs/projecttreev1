@@ -12,7 +12,7 @@ export function mountProjects(root) {
   const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Name a new project', 'aria-label': 'New project name', autocomplete: 'off' });
   const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }));
   // Filters the lists by project title as you type.
-  const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title', 'aria-label': 'Search projects by title', autocomplete: 'off' });
+  const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title or ID', 'aria-label': 'Search projects by title or ID', autocomplete: 'off' });
   search.value = query;
   search.addEventListener('input', () => { query = search.value; render(current); });
   const searchRow = el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search);
@@ -41,6 +41,7 @@ export function mountProjects(root) {
     health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
     const open = el('button', { class: 'project-open', type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name', text: p.name }),
+      p.notionId ? el('span', { class: 'project-id', text: p.notionId }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
       el('span', { class: 'project-meta', text: meta }), health);
     const actions = [];
@@ -53,11 +54,11 @@ export function mountProjects(root) {
   function render(projects) {
     current = projects;
     const q = query.trim().toLowerCase();
-    const shown = q ? projects.filter(p => p.name.toLowerCase().includes(q)) : projects;
+    const shown = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
     const active = shown.filter(p => !p.archived), archived = shown.filter(p => p.archived);
     searchRow.hidden = projects.length === 0;
     list.replaceChildren(...active.map(row));
-    if (!active.length) list.append(el('li', { class: 'empty', text: q ? `No active project has "${query.trim()}" in its title.` : admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
+    if (!active.length) list.append(el('li', { class: 'empty', text: q ? `No active project matches “${query.trim()}”.` : admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
     archiveToggle.hidden = !archived.length;
     archiveToggle.textContent = `${showArchive ? 'Hide' : 'Show'} archive (${archived.length})`;
     archiveToggle.setAttribute('aria-expanded', String(showArchive));
