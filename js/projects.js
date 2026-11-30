@@ -9,12 +9,13 @@ let showArchive = false, query = '';
 export function mountProjects(root) {
   let alive = true;
   const admin = store.me.admin;
-  const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Project name', 'aria-label': 'Project name', autocomplete: 'off' });
+  const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Name a new project', 'aria-label': 'New project name', autocomplete: 'off' });
   const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }));
   // Filters the lists by project title as you type.
-  const search = el('input', { class: 'text-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title', 'aria-label': 'Search projects by title', autocomplete: 'off' });
+  const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title', 'aria-label': 'Search projects by title', autocomplete: 'off' });
   search.value = query;
   search.addEventListener('input', () => { query = search.value; render(current); });
+  const searchRow = el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search);
   const list = el('ul', { class: 'project-list' });
   const archiveToggle = el('button', { class: 'btn btn-quiet archive-toggle', type: 'button', hidden: true,
     onclick: () => { showArchive = !showArchive; render(current); } });
@@ -23,7 +24,7 @@ export function mountProjects(root) {
   const screen = el('div', { class: 'screen projects' },
     el('div', { class: 'projects-inner' },
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, search, list, archiveToggle, archiveList),
+      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, list, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
@@ -54,7 +55,7 @@ export function mountProjects(root) {
     const q = query.trim().toLowerCase();
     const shown = q ? projects.filter(p => p.name.toLowerCase().includes(q)) : projects;
     const active = shown.filter(p => !p.archived), archived = shown.filter(p => p.archived);
-    search.hidden = projects.length === 0;
+    searchRow.hidden = projects.length === 0;
     list.replaceChildren(...active.map(row));
     if (!active.length) list.append(el('li', { class: 'empty', text: q ? `No active project has "${query.trim()}" in its title.` : admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
     archiveToggle.hidden = !archived.length;
