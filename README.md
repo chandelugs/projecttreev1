@@ -18,10 +18,17 @@ A visual project workspace: one zoomable canvas of requirements and tasks per pr
 
 ## Updating
 
-Paste the new `Code.gs` and `index.html` over the old ones, then **Deploy → Manage deployments → Edit → Version: New version → Deploy**. The URL stays the same.
+There are two parts, and they update differently.
+
+- **The page** (everything you see): can update itself. In Apps Script open **Project Settings → Script properties** and add `UI_URL` with the value
+  `https://raw.githubusercontent.com/chandelugs/projecttreev1/claude/gracious-ride-by4co0/appsscript/index.html`.
+  From then on the web app serves whatever is published at that address, within about ten minutes of a change. Remove the property to go back to the pasted `index` file.
+- **The server** (`Code.gs`): always manual. Paste the new `Code.gs` over the old one, then **Deploy → Manage deployments → Edit → Version: New version → Deploy**. The URL stays the same.
+
+Anyone who can push to that branch can change the live page, so keep push access to this repository limited.
 
 ## Permissions
 
-- The person who deploys the app is the admin: only they can create or delete projects.
+- The person who deploys the app is the admin: only they can create, edit, archive or delete projects.
 - Everyone who opens the app is added to the **People** tab. Tick **canCreate** to let someone add and delete cards, or **admin** to give full rights.
 - Anyone in the organisation can open projects, edit existing cards and arrange their own view.

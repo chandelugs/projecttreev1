@@ -1,4 +1,4 @@
-import { FIELDS } from './schema.js';
+import { FIELDS, PROJECT_FIELDS } from './schema.js';
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -74,6 +74,42 @@ export function confirmDialog({ title, body, confirmLabel }) {
     ok.addEventListener('click', () => done(true));
     modal.addEventListener('dismiss', () => done(false));
     cancel.focus();
+  });
+}
+
+// Project details form built from PROJECT_FIELDS.
+// Resolves {action:'save', project} | {action:'archive'} | null.
+export function projectEditor(project) {
+  return new Promise(resolve => {
+    const inputs = {};
+    const grid = el('div', { class: 'modal-grid' });
+    const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    for (const f of PROJECT_FIELDS) {
+      const id = 'project-field-' + f.id;
+      const input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
+      input.value = project[f.id] || '';
+      inputs[f.id] = input;
+      grid.append(el('div', { class: 'field wide' }, el('label', { for: id, text: f.label }), input));
+    }
+    const archive = el('button', { class: 'btn', type: 'button', text: 'Archive project' });
+    const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Project details', novalidate: true },
+      el('h2', { text: 'Project details' }), grid, error,
+      el('div', { class: 'modal-actions' }, archive, el('span', { class: 'spacer' }), cancel, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Save' })));
+    const close = openModal(modal);
+    const done = v => { close(); resolve(v); };
+    modal.addEventListener('submit', e => {
+      e.preventDefault();
+      const next = {};
+      for (const f of PROJECT_FIELDS) next[f.id] = inputs[f.id].value.trim();
+      const missing = PROJECT_FIELDS.find(f => f.required && !next[f.id]);
+      if (missing) { error.textContent = missing.label + ' cannot be empty.'; error.hidden = false; inputs[missing.id].focus(); return; }
+      done({ action: 'save', project: next });
+    });
+    archive.addEventListener('click', () => done({ action: 'archive' }));
+    cancel.addEventListener('click', () => done(null));
+    modal.addEventListener('dismiss', () => done(null));
+    inputs[PROJECT_FIELDS[0].id].focus();
   });
 }
 

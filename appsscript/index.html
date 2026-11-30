@@ -62,6 +62,7 @@ button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.field textarea { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); width: 100%; font: inherit; color: inherit; resize: vertical; }
 .field input, .field select, .text-input {
   min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--surface); width: 100%; min-width: 0;
@@ -181,6 +182,11 @@ button, input, select { font: inherit; color: inherit; }
 .col-label { position: absolute; left: 0; top: 0; white-space: nowrap; font: 500 22px/1.2 var(--font-display); color: var(--muted); animation: screen-in 300ms ease-out; pointer-events: none; }
 select.btn { padding-right: 8px; }
 .section-title { font: 500 15px/1.2 var(--font-body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-size: 12px; font-weight: 600; }
+.project-desc { color: var(--muted); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.project-row .btn { align-self: center; }
+.archive-toggle { align-self: flex-start; color: var(--muted); font-size: 13px; min-height: 36px; }
+.archived .project-open { background: transparent; border-style: dashed; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
 .people { display: flex; flex-wrap: wrap; gap: 8px; }
 .prio-high { color: var(--ink); font-weight: 600; }
 .project-health { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -219,6 +225,11 @@ const PRIORITIES = [
   { id: 'low', label: 'Low' },
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
+];
+// What a project holds besides its cards. Add a row to add a detail.
+const PROJECT_FIELDS = [
+  { id: 'name', label: 'Project name', kind: 'text', required: true },
+  { id: 'description', label: 'Description', kind: 'textarea' },
 ];
 // The team. Edit this list to add or remove assignees.
 const ASSIGNEES = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'].map(name => ({ id: name, label: name }));
@@ -269,10 +280,10 @@ const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label ||
 function formatDate(iso) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_FIELDS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, labelOf, formatDate };
 })();
 const __nav = (() => {
 // Screen routing. On a normal site the route lives in the URL hash so a reload
@@ -290,7 +301,7 @@ const nav = {
 return { nav };
 })();
 const __ui = (() => {
-const { FIELDS } = __schema;
+const { FIELDS, PROJECT_FIELDS } = __schema;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function el(tag, props = {}, ...children) {
@@ -368,6 +379,42 @@ function confirmDialog({ title, body, confirmLabel }) {
   });
 }
 
+// Project details form built from PROJECT_FIELDS.
+// Resolves {action:'save', project} | {action:'archive'} | null.
+function projectEditor(project) {
+  return new Promise(resolve => {
+    const inputs = {};
+    const grid = el('div', { class: 'modal-grid' });
+    const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    for (const f of PROJECT_FIELDS) {
+      const id = 'project-field-' + f.id;
+      const input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
+      input.value = project[f.id] || '';
+      inputs[f.id] = input;
+      grid.append(el('div', { class: 'field wide' }, el('label', { for: id, text: f.label }), input));
+    }
+    const archive = el('button', { class: 'btn', type: 'button', text: 'Archive project' });
+    const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Project details', novalidate: true },
+      el('h2', { text: 'Project details' }), grid, error,
+      el('div', { class: 'modal-actions' }, archive, el('span', { class: 'spacer' }), cancel, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Save' })));
+    const close = openModal(modal);
+    const done = v => { close(); resolve(v); };
+    modal.addEventListener('submit', e => {
+      e.preventDefault();
+      const next = {};
+      for (const f of PROJECT_FIELDS) next[f.id] = inputs[f.id].value.trim();
+      const missing = PROJECT_FIELDS.find(f => f.required && !next[f.id]);
+      if (missing) { error.textContent = missing.label + ' cannot be empty.'; error.hidden = false; inputs[missing.id].focus(); return; }
+      done({ action: 'save', project: next });
+    });
+    archive.addEventListener('click', () => done({ action: 'archive' }));
+    cancel.addEventListener('click', () => done(null));
+    modal.addEventListener('dismiss', () => done(null));
+    inputs[PROJECT_FIELDS[0].id].focus();
+  });
+}
+
 // Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
 // ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
 // Resolves {action:'save', card} | {action:'delete'} | null.
@@ -439,7 +486,7 @@ function cardEditor(card, isNew, ctx = {}) {
   });
 }
 
-return { reducedMotion, el, toast, loaderAfter, run, confirmDialog, cardEditor };
+return { reducedMotion, el, toast, loaderAfter, run, confirmDialog, projectEditor, cardEditor };
 })();
 const __store = (() => {
 // Data layer. Every screen talks to this async API only. Two backends sit behind it:
@@ -450,32 +497,48 @@ const { summarise } = __schema;
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
 
 /* ---------- remote: Apps Script ---------- */
+const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 const call = (fn, ...args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
     .withFailureHandler(e => reject(new Error(String((e && e.message) || e).replace(/^Error:\s*/, ''))))[fn](...args));
 let bootCache = null;
+// Last answers from the server, so screens can draw at once and refresh behind.
+const cache = { projects: null, loads: {} };
+const touchCards = (pid, fn) => {
+  for (const key of Object.keys(cache.loads)) if (key[0] === '@') delete cache.loads[key];
+  if (cache.loads[pid]) cache.loads[pid].cards = fn(cache.loads[pid].cards);
+};
 const remoteStore = {
   remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
   async init() { bootCache = await call('boot'); this.me = bootCache.me; },
   async listProjects() {
     const data = bootCache || await call('boot');
     bootCache = null;
+    cache.projects = data.projects;
     return data.projects;
   },
+  peekProjects() { return cache.projects; },
+  peek(key) { return cache.loads[key] ? JSON.parse(JSON.stringify(cache.loads[key])) : null; },
+  newId,
   async createProject(name) { return call('createProject', name); },
-  async deleteProject(id) { return call('deleteProject', id); },
-  async loadProject(pid) { return call('loadProject', pid); },
-  async loadAssignee(name) { return call('loadAssignee', name); },
-  async saveCard(pid, card) { const { projectName, ...rest } = card; return call('saveCard', pid, rest); },
-  async deleteCard(pid, id) { return call('deleteCard', pid, id); },
-  async saveView(pid, view) { return call('saveView', pid, view); },
+  async updateProject(id, patch) { return call('updateProject', id, patch); },
+  async deleteProject(id) { delete cache.loads[id]; return call('deleteProject', id); },
+  async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
+  async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
+  async saveCard(pid, card) {
+    const { projectName, ...rest } = card;
+    touchCards(pid, cards => cards.filter(c => c.id !== rest.id).concat({ ...rest }));
+    return call('saveCard', pid, rest);
+  },
+  async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
+  async saveView(key, view) { if (cache.loads[key]) cache.loads[key].view = JSON.parse(JSON.stringify(view)); return call('saveView', key, view); },
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v4';
+const KEY = 'projecttree.v5';
 let db = null;
-const uid = () => Math.random().toString(36).slice(2, 10);
+const uid = newId;
 function load() {
   try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch {}
   return null;
@@ -485,7 +548,7 @@ function seed() {
   const pid = 'example';
   const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements });
   return {
-    projects: [{ id: pid, name: 'Example: new strap collection', createdAt: Date.now() }],
+    projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
       c('r1', 'requirement', 'Colour range confirmed', 'doing', 'Cindy', '2026-12-18', 'high'),
       c('r2', 'requirement', 'Buckle drawing approved', 'todo', 'Reynard', '2027-01-08', 'medium'),
@@ -504,7 +567,16 @@ function seed() {
 const localStore = {
   remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true },
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
-  async listProjects() { return db.projects.map(p => ({ ...p, summary: summarise(db.cards[p.id] || []) })); },
+  async listProjects() { return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) })); },
+  peekProjects() { return null; },
+  peek() { return null; },
+  newId,
+  async updateProject(id, patch) {
+    const p = db.projects.find(x => x.id === id);
+    if (!p) throw new Error('That project no longer exists.');
+    Object.assign(p, patch); persist();
+    return { ...p };
+  },
   async createProject(name) {
     const p = { id: uid(), name, createdAt: Date.now() };
     db.projects.push(p); db.cards[p.id] = []; persist();
@@ -524,7 +596,7 @@ const localStore = {
   // One person's tasks from every project.
   async loadAssignee(name) {
     const cards = [];
-    for (const p of db.projects) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
+    for (const p of db.projects.filter(x => !x.archived)) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
     const projects = db.projects.map(p => ({ id: p.id, name: p.name }));
     return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
   },
@@ -552,52 +624,84 @@ return { store };
 const __projects = (() => {
 const { store } = __store;
 const { CARD_TYPES, ASSIGNEES, slug, formatDate } = __schema;
-const { el, toast, loaderAfter, confirmDialog, run } = __ui;
+const { el, toast, loaderAfter, confirmDialog, projectEditor, run } = __ui;
 const { nav } = __nav;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let showArchive = false;
 
 function mountProjects(root) {
+  let alive = true;
   const admin = store.me.admin;
   const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Project name', 'aria-label': 'Project name', autocomplete: 'off' });
   const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }));
   const list = el('ul', { class: 'project-list' });
+  const archiveToggle = el('button', { class: 'btn btn-quiet archive-toggle', type: 'button', hidden: true,
+    onclick: () => { showArchive = !showArchive; render(current); } });
+  const archiveList = el('ul', { class: 'project-list archived', id: 'archived-projects' });
+  archiveToggle.setAttribute('aria-controls', 'archived-projects');
   const screen = el('div', { class: 'screen projects' },
     el('div', { class: 'projects-inner' },
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-      el('section', {}, el('h2', { class: 'section-title', text: 'Projects' }), el('div', { class: 'projects-inner', style: 'gap:12px' }, admin ? form : null, list)),
+      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, list, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) }))))));
   root.replaceChildren(screen);
+  let current = [];
 
+  function row(p) {
+    const s = p.summary;
+    const meta = CARD_TYPES.map(t => plural(s[t.id] || 0, t.label.toLowerCase())).join(' · ');
+    // Health at a glance, read from card deadlines and priorities.
+    const health = el('span', { class: 'project-health' });
+    if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
+    health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
+    const open = el('button', { class: 'project-open', type: 'button', onclick: () => nav.go('p-' + p.id) },
+      el('span', { class: 'project-name', text: p.name }),
+      p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
+      el('span', { class: 'project-meta', text: meta }), health);
+    const actions = [];
+    if (admin && !p.archived) actions.push(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Edit', 'aria-label': 'Edit details of ' + p.name, onclick: () => edit(p) }));
+    if (admin && p.archived) actions.push(
+      el('button', { class: 'btn', type: 'button', text: 'Restore', 'aria-label': 'Restore ' + p.name, onclick: () => change(p, { archived: false }, 'Project restored') }),
+      el('button', { class: 'btn btn-quiet btn-danger', type: 'button', text: 'Delete', 'aria-label': 'Delete ' + p.name, onclick: () => remove(p) }));
+    return el('li', { class: 'project-row' }, open, ...actions);
+  }
+  function render(projects) {
+    current = projects;
+    const active = projects.filter(p => !p.archived), archived = projects.filter(p => p.archived);
+    list.replaceChildren(...active.map(row));
+    if (!active.length) list.append(el('li', { class: 'empty', text: admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
+    archiveToggle.hidden = !archived.length;
+    archiveToggle.textContent = `${showArchive ? 'Hide' : 'Show'} archive (${archived.length})`;
+    archiveToggle.setAttribute('aria-expanded', String(showArchive));
+    archiveList.replaceChildren(...(showArchive ? archived.map(row) : []));
+  }
   async function refresh() {
-    const clear = loaderAfter(list, () => el('li', { class: 'skeleton' }));
+    const known = store.peekProjects();
+    if (known) render(known);
+    const clear = known ? () => {} : loaderAfter(list, () => el('li', { class: 'skeleton' }));
     const projects = await run(store.listProjects());
     clear();
-    if (!projects) return;
-    list.replaceChildren();
-    if (!projects.length) {
-      list.append(el('li', { class: 'empty', text: admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
-      return;
-    }
-    for (const p of projects) {
-      const s = p.summary;
-      const meta = CARD_TYPES.map(t => plural(s[t.id] || 0, t.label.toLowerCase())).join(' · ');
-      // Health at a glance, read from card deadlines and priorities.
-      const health = el('span', { class: 'project-health' });
-      if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
-      health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
-      const open = el('button', { class: 'project-open', type: 'button', onclick: () => nav.go('p-' + p.id) },
-        el('span', { class: 'project-name', text: p.name }), el('span', { class: 'project-meta', text: meta }), health);
-      const del = el('button', { class: 'btn btn-quiet btn-danger', type: 'button', text: 'Delete', 'aria-label': 'Delete ' + p.name,
-        onclick: async () => {
-          const yes = await confirmDialog({ title: 'Delete this project?', body: `"${p.name}" and all of its cards will be removed. This cannot be undone.`, confirmLabel: 'Delete project' });
-          if (!yes) return;
-          if (!await run(store.deleteProject(p.id))) return;
-          toast('Project deleted');
-          refresh();
-        } });
-      list.append(el('li', { class: 'project-row' }, open, admin ? del : null));
-    }
+    if (projects && alive) render(projects);
+  }
+  // Applies a change on screen at once, then saves it; a failed save is rolled back.
+  async function change(p, patch, message) {
+    const before = current;
+    render(current.map(x => (x.id === p.id ? { ...x, ...patch } : x)));
+    if (await run(store.updateProject(p.id, patch))) toast(message);
+    else if (alive) render(before);
+  }
+  async function edit(p) {
+    const result = await projectEditor(p);
+    if (!result) return;
+    if (result.action === 'archive') change(p, { archived: true }, 'Project archived');
+    else change(p, result.project, 'Project saved');
+  }
+  async function remove(p) {
+    const yes = await confirmDialog({ title: 'Delete this project for good?', body: `"${p.name}" and all of its cards will be removed. This cannot be undone.`, confirmLabel: 'Delete project' });
+    if (!yes || !await run(store.deleteProject(p.id))) return;
+    toast('Project deleted');
+    refresh();
   }
 
   form.addEventListener('submit', async e => {
@@ -611,7 +715,7 @@ function mountProjects(root) {
   });
 
   refresh();
-  return () => {};
+  return () => { alive = false; };
 }
 
 return { mountProjects };
@@ -634,6 +738,13 @@ function mountCanvas(root, source) {
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
   let projects = [];
   let alive = true;
+  // Saves run in the background; while any are in flight, refreshes are held back.
+  let pending = 0, epoch = 0;
+  function commit(promise, done, undo) {
+    pending++; epoch++;
+    promise.then(() => { pending--; if (alive) toast(done); },
+      e => { pending--; if (alive) { undo(); toast('Not saved. ' + ((e && e.message) || 'Try again.')); } });
+  }
   const cards = new Map();    // id -> card data (shared)
   const nodes = new Map();    // id -> element
   const sizes = new Map();    // id -> {w,h}
@@ -841,18 +952,18 @@ function mountCanvas(root, source) {
       toast('Card deleted');
       return;
     }
-    const saved = await run(store.saveCard(card.projectId, result.card));
-    if (!saved || !alive) return;
-    saved.projectId = card.projectId;
+    const saved = { ...result.card, projectId: card.projectId };
     if (card.projectName) saved.projectName = card.projectName;
+    const pos = view.positions[id];
+    const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
-      toast(saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned');
+      commit(store.saveCard(card.projectId, saved), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
       return;
     }
     cards.set(id, saved);
     renderCard(saved); syncLinks();
-    toast('Card saved');
+    commit(store.saveCard(card.projectId, saved), 'Card saved', undo);
   }
 
   /* ---------- selection ---------- */
@@ -904,9 +1015,7 @@ function mountCanvas(root, source) {
       if (type === 'task') draft.requirements = reqs.filter(r => selected.has(r.id)).map(r => r.id);
       const result = await cardEditor(draft, true, { requirements: reqs });
       if (!result || !alive) return;
-      const saved = await run(store.saveCard(source.id, result.card));
-      if (!saved || !alive) return;
-      saved.projectId = source.id;
+      const saved = { ...result.card, id: store.newId(), projectId: source.id };
       cards.set(saved.id, saved);
       view.positions[saved.id] = freeSpot();
       const node = renderCard(saved);
@@ -915,7 +1024,8 @@ function mountCanvas(root, source) {
       syncLinks();
       empty.hidden = true;
       queueSave();
-      toast(labelOf(CARD_TYPES, saved.type) + ' added');
+      commit(store.saveCard(source.id, saved), labelOf(CARD_TYPES, saved.type) + ' added',
+        () => { removeCard(saved.id); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
     },
     // One labelled column per value, in the order the options are defined.
     group(key) {
@@ -1070,10 +1180,18 @@ function mountCanvas(root, source) {
   /* ---------- load ---------- */
   (async () => {
     const clear = loaderAfter(viewport, () => el('div', { class: 'canvas-empty', text: 'Loading canvas…' }));
-    const data = await run(load());
+    // Draw the last known state at once if there is one, then refresh from the server.
+    const cached = store.peek(viewKey);
+    if (cached) { clear(); show(cached); }
+    const startEpoch = epoch;
+    const data = cached ? await load().catch(() => null) : await run(load());
     clear();
     if (!alive) return;
+    if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); } return; }
     if (!data) { nav.go('projects'); return; }
+    show(data);
+  })();
+  function show(data) {
     title.textContent = data.project.name;
     view = data.view;
     projects = data.projects || [];
@@ -1091,14 +1209,15 @@ function mountCanvas(root, source) {
       for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
       positionLinks();
     });
-  })();
+  }
 
   // The shared backend has no live push, so pick up teammates' changes periodically.
   const poll = store.remote ? setInterval(async () => {
-    if (document.hidden || gesture || anim || document.querySelector('.backdrop')) return;
+    if (document.hidden || gesture || anim || pending || document.querySelector('.backdrop')) return;
+    const startEpoch = epoch;
     try {
       const data = await load();
-      if (alive && data && !gesture && !document.querySelector('.backdrop')) applyCards(data.cards);
+      if (alive && data && !gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) applyCards(data.cards);
     } catch {}
   }, 30000) : 0;
 

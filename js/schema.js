@@ -15,6 +15,11 @@ export const PRIORITIES = [
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
 ];
+// What a project holds besides its cards. Add a row to add a detail.
+export const PROJECT_FIELDS = [
+  { id: 'name', label: 'Project name', kind: 'text', required: true },
+  { id: 'description', label: 'Description', kind: 'textarea' },
+];
 // The team. Edit this list to add or remove assignees.
 export const ASSIGNEES = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'].map(name => ({ id: name, label: name }));
 export const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -64,5 +69,5 @@ export const labelOf = (options, id) => (options.find(o => o.id === id) || {}).l
 export function formatDate(iso) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${pad(d)}/${pad(m)}/${y}`;
 }

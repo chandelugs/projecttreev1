@@ -8,7 +8,7 @@
  * Deploy as a web app: Execute as "Me", access "Anyone within <your domain>".
  */
 const TABS = {
-  Projects: ['id', 'name', 'createdAt', 'createdBy'],
+  Projects: ['id', 'name', 'description', 'archived', 'createdAt', 'createdBy'],
   Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'updatedAt', 'updatedBy'],
   Views: ['email', 'projectId', 'view', 'updatedAt'],
   People: ['email', 'canCreate', 'admin', 'firstSeen'],
@@ -16,9 +16,31 @@ const TABS = {
 const CARD_TYPES = ['requirement', 'task'];
 
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
+  return HtmlService.createHtmlOutput(page_())
     .setTitle('Project Tree')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// The page itself. If the script property UI_URL is set (Project Settings → Script
+// properties), the page is fetched from that address, so interface updates published
+// there go live without re-pasting. If it is unset or the fetch fails, the pasted
+// "index" file is used. Fetched pages are kept for five minutes.
+function page_() {
+  try {
+    const url = PropertiesService.getScriptProperties().getProperty('UI_URL');
+    if (url) {
+      const cache = CacheService.getScriptCache();
+      const hit = cache.get('ui');
+      if (hit) return hit;
+      const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+      const html = res.getContentText();
+      if (res.getResponseCode() === 200 && html.indexOf('id="app"') > 0) {
+        if (html.length < 95000) cache.put('ui', html, 300);
+        return html;
+      }
+    }
+  } catch (e) {}
+  return HtmlService.createHtmlOutputFromFile('index').getContent();
 }
 
 /* ---------- sheet helpers ---------- */
@@ -110,7 +132,7 @@ function boot() {
   const me = me_();
   const cards = table_('Cards').rows, today = today_();
   const projects = table_('Projects').rows.map(function (p) {
-    return { id: p.id, name: p.name, summary: summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today) };
+    return { id: p.id, name: p.name, description: p.description || '', archived: archived_(p), summary: summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today) };
   });
   return { me: me, projects: projects };
 }
@@ -124,6 +146,30 @@ function createProject(name) {
     const p = { id: Utilities.getUuid().slice(0, 8), name: name, createdAt: new Date(), createdBy: me.email };
     write_(table_('Projects'), p);
     return { id: p.id, name: p.name };
+  });
+}
+
+function archived_(p) { return p.archived === true || String(p.archived).toLowerCase() === 'true'; }
+
+// patch may carry name, description (or any other project detail) and archived.
+function updateProject(id, patch) {
+  need_(me_().admin, 'Only an admin can change projects.');
+  patch = patch || {};
+  return locked_(function () {
+    const t = table_('Projects');
+    const p = t.rows.filter(function (r) { return r.id === id; })[0];
+    need_(p, 'That project no longer exists.');
+    Object.keys(patch).forEach(function (k) {
+      if (['id', '_row', 'createdAt', 'createdBy', 'summary'].indexOf(k) >= 0) return;
+      p[k] = k === 'archived' ? !!patch[k] : String(patch[k]).trim();
+    });
+    need_(p.name, 'Give the project a name.');
+    delete p.createdAt; // leave the original timestamp cell as it is
+    const keep = t.headers.indexOf('createdAt');
+    const row = t.headers.map(function (h, i) { return i === keep ? null : (p[h] === undefined ? '' : safe_(p[h])); });
+    Object.keys(p).forEach(function (k) { if (k !== '_row' && t.headers.indexOf(k) < 0 && /^[A-Za-z]\w{0,30}$/.test(k)) { t.headers.push(k); t.sh.getRange(1, t.headers.length).setValue(k); row.push(safe_(p[k])); } });
+    row.forEach(function (v, i) { if (v !== null) t.sh.getRange(p._row, i + 1).setValue(v); });
+    return true;
   });
 }
 
@@ -156,7 +202,7 @@ function view_(me, key) {
 function loadAssignee(name) {
   const me = me_();
   name = String(name || '');
-  const projects = table_('Projects').rows.map(function (p) { return { id: p.id, name: p.name }; });
+  const projects = table_('Projects').rows.filter(function (p) { return !archived_(p); }).map(function (p) { return { id: p.id, name: p.name }; });
   const names = {};
   projects.forEach(function (p) { names[p.id] = p.name; });
   const cards = table_('Cards').rows
@@ -177,7 +223,7 @@ function saveCard(pid, card) {
     if (!existing) need_(me.canCreate, 'You do not have permission to add cards. Ask an admin.');
     const row = {};
     Object.keys(card).forEach(function (k) { if (k !== '_row' && k !== 'projectName') row[k] = card[k]; });
-    row.id = existing ? existing.id : Utilities.getUuid().slice(0, 8);
+    row.id = existing ? existing.id : (/^[a-z0-9]{8,16}$/.test(String(card.id || '')) ? card.id : Utilities.getUuid().slice(0, 8));
     row.type = existing ? existing.type : card.type;
     row.projectId = pid;
     row.requirements = (card.type === 'task' && card.requirements ? card.requirements : []).join(',');

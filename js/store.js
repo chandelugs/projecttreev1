@@ -7,32 +7,48 @@ import { summarise } from './schema.js';
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
 
 /* ---------- remote: Apps Script ---------- */
+const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 const call = (fn, ...args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
     .withFailureHandler(e => reject(new Error(String((e && e.message) || e).replace(/^Error:\s*/, ''))))[fn](...args));
 let bootCache = null;
+// Last answers from the server, so screens can draw at once and refresh behind.
+const cache = { projects: null, loads: {} };
+const touchCards = (pid, fn) => {
+  for (const key of Object.keys(cache.loads)) if (key[0] === '@') delete cache.loads[key];
+  if (cache.loads[pid]) cache.loads[pid].cards = fn(cache.loads[pid].cards);
+};
 const remoteStore = {
   remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
   async init() { bootCache = await call('boot'); this.me = bootCache.me; },
   async listProjects() {
     const data = bootCache || await call('boot');
     bootCache = null;
+    cache.projects = data.projects;
     return data.projects;
   },
+  peekProjects() { return cache.projects; },
+  peek(key) { return cache.loads[key] ? JSON.parse(JSON.stringify(cache.loads[key])) : null; },
+  newId,
   async createProject(name) { return call('createProject', name); },
-  async deleteProject(id) { return call('deleteProject', id); },
-  async loadProject(pid) { return call('loadProject', pid); },
-  async loadAssignee(name) { return call('loadAssignee', name); },
-  async saveCard(pid, card) { const { projectName, ...rest } = card; return call('saveCard', pid, rest); },
-  async deleteCard(pid, id) { return call('deleteCard', pid, id); },
-  async saveView(pid, view) { return call('saveView', pid, view); },
+  async updateProject(id, patch) { return call('updateProject', id, patch); },
+  async deleteProject(id) { delete cache.loads[id]; return call('deleteProject', id); },
+  async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
+  async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
+  async saveCard(pid, card) {
+    const { projectName, ...rest } = card;
+    touchCards(pid, cards => cards.filter(c => c.id !== rest.id).concat({ ...rest }));
+    return call('saveCard', pid, rest);
+  },
+  async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
+  async saveView(key, view) { if (cache.loads[key]) cache.loads[key].view = JSON.parse(JSON.stringify(view)); return call('saveView', key, view); },
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v4';
+const KEY = 'projecttree.v5';
 let db = null;
-const uid = () => Math.random().toString(36).slice(2, 10);
+const uid = newId;
 function load() {
   try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch {}
   return null;
@@ -42,7 +58,7 @@ function seed() {
   const pid = 'example';
   const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements });
   return {
-    projects: [{ id: pid, name: 'Example: new strap collection', createdAt: Date.now() }],
+    projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
       c('r1', 'requirement', 'Colour range confirmed', 'doing', 'Cindy', '2026-12-18', 'high'),
       c('r2', 'requirement', 'Buckle drawing approved', 'todo', 'Reynard', '2027-01-08', 'medium'),
@@ -61,7 +77,16 @@ function seed() {
 const localStore = {
   remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true },
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
-  async listProjects() { return db.projects.map(p => ({ ...p, summary: summarise(db.cards[p.id] || []) })); },
+  async listProjects() { return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) })); },
+  peekProjects() { return null; },
+  peek() { return null; },
+  newId,
+  async updateProject(id, patch) {
+    const p = db.projects.find(x => x.id === id);
+    if (!p) throw new Error('That project no longer exists.');
+    Object.assign(p, patch); persist();
+    return { ...p };
+  },
   async createProject(name) {
     const p = { id: uid(), name, createdAt: Date.now() };
     db.projects.push(p); db.cards[p.id] = []; persist();
@@ -81,7 +106,7 @@ const localStore = {
   // One person's tasks from every project.
   async loadAssignee(name) {
     const cards = [];
-    for (const p of db.projects) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
+    for (const p of db.projects.filter(x => !x.archived)) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
     const projects = db.projects.map(p => ({ id: p.id, name: p.name }));
     return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
   },

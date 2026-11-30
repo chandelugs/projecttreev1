@@ -16,6 +16,13 @@ export function mountCanvas(root, source) {
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
   let projects = [];
   let alive = true;
+  // Saves run in the background; while any are in flight, refreshes are held back.
+  let pending = 0, epoch = 0;
+  function commit(promise, done, undo) {
+    pending++; epoch++;
+    promise.then(() => { pending--; if (alive) toast(done); },
+      e => { pending--; if (alive) { undo(); toast('Not saved. ' + ((e && e.message) || 'Try again.')); } });
+  }
   const cards = new Map();    // id -> card data (shared)
   const nodes = new Map();    // id -> element
   const sizes = new Map();    // id -> {w,h}
@@ -223,18 +230,18 @@ export function mountCanvas(root, source) {
       toast('Card deleted');
       return;
     }
-    const saved = await run(store.saveCard(card.projectId, result.card));
-    if (!saved || !alive) return;
-    saved.projectId = card.projectId;
+    const saved = { ...result.card, projectId: card.projectId };
     if (card.projectName) saved.projectName = card.projectName;
+    const pos = view.positions[id];
+    const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
-      toast(saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned');
+      commit(store.saveCard(card.projectId, saved), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
       return;
     }
     cards.set(id, saved);
     renderCard(saved); syncLinks();
-    toast('Card saved');
+    commit(store.saveCard(card.projectId, saved), 'Card saved', undo);
   }
 
   /* ---------- selection ---------- */
@@ -286,9 +293,7 @@ export function mountCanvas(root, source) {
       if (type === 'task') draft.requirements = reqs.filter(r => selected.has(r.id)).map(r => r.id);
       const result = await cardEditor(draft, true, { requirements: reqs });
       if (!result || !alive) return;
-      const saved = await run(store.saveCard(source.id, result.card));
-      if (!saved || !alive) return;
-      saved.projectId = source.id;
+      const saved = { ...result.card, id: store.newId(), projectId: source.id };
       cards.set(saved.id, saved);
       view.positions[saved.id] = freeSpot();
       const node = renderCard(saved);
@@ -297,7 +302,8 @@ export function mountCanvas(root, source) {
       syncLinks();
       empty.hidden = true;
       queueSave();
-      toast(labelOf(CARD_TYPES, saved.type) + ' added');
+      commit(store.saveCard(source.id, saved), labelOf(CARD_TYPES, saved.type) + ' added',
+        () => { removeCard(saved.id); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
     },
     // One labelled column per value, in the order the options are defined.
     group(key) {
@@ -452,10 +458,18 @@ export function mountCanvas(root, source) {
   /* ---------- load ---------- */
   (async () => {
     const clear = loaderAfter(viewport, () => el('div', { class: 'canvas-empty', text: 'Loading canvas…' }));
-    const data = await run(load());
+    // Draw the last known state at once if there is one, then refresh from the server.
+    const cached = store.peek(viewKey);
+    if (cached) { clear(); show(cached); }
+    const startEpoch = epoch;
+    const data = cached ? await load().catch(() => null) : await run(load());
     clear();
     if (!alive) return;
+    if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); } return; }
     if (!data) { nav.go('projects'); return; }
+    show(data);
+  })();
+  function show(data) {
     title.textContent = data.project.name;
     view = data.view;
     projects = data.projects || [];
@@ -473,14 +487,15 @@ export function mountCanvas(root, source) {
       for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
       positionLinks();
     });
-  })();
+  }
 
   // The shared backend has no live push, so pick up teammates' changes periodically.
   const poll = store.remote ? setInterval(async () => {
-    if (document.hidden || gesture || anim || document.querySelector('.backdrop')) return;
+    if (document.hidden || gesture || anim || pending || document.querySelector('.backdrop')) return;
+    const startEpoch = epoch;
     try {
       const data = await load();
-      if (alive && data && !gesture && !document.querySelector('.backdrop')) applyCards(data.cards);
+      if (alive && data && !gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) applyCards(data.cards);
     } catch {}
   }, 30000) : 0;
 
