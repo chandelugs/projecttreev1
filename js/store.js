@@ -1,7 +1,7 @@
 // Data layer. Every screen talks to this async API only, so the browser-local
 // storage below can be swapped for a shared team backend without touching the UI.
 // Shared data (projects, cards) and per-user data (views) are kept apart on purpose.
-const KEY = 'projecttree.v1';
+const KEY = 'projecttree.v2';
 let db = null;
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -13,20 +13,20 @@ function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catc
 
 function seed() {
   const pid = 'example';
-  const c = (id, type, title, status, assignee, due, priority) => ({ id, type, title, status, assignee, due, priority });
+  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements });
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', createdAt: Date.now() }],
     cards: { [pid]: [
       c('r1', 'requirement', 'Colour range confirmed', 'doing', 'CMF designer', '2026-12-18', 'high'),
       c('r2', 'requirement', 'Buckle drawing approved', 'todo', '3D designer', '2027-01-08', 'medium'),
-      c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Sourcing', '2026-12-04', 'medium'),
-      c('t2', 'task', 'Shortlist six colourways', 'doing', 'CMF designer', '2026-12-11', 'high'),
-      c('t3', 'task', 'Model buckle v2 with revised tang', 'todo', '3D designer', '2026-12-22', 'medium'),
-      c('t4', 'task', 'Stitch sample in 20 mm lug width', 'flagged', 'Leather designer', '2026-12-15', 'high'),
+      c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Sourcing', '2026-12-04', 'medium', ['r1']),
+      c('t2', 'task', 'Shortlist six colourways', 'doing', 'CMF designer', '2026-12-11', 'high', ['r1']),
+      c('t3', 'task', 'Model buckle v2 with revised tang', 'todo', '3D designer', '2026-12-22', 'medium', ['r2']),
+      c('t4', 'task', 'Stitch sample in 20 mm lug width', 'flagged', 'Leather designer', '2026-12-15', 'high', ['r1', 'r2']),
     ] },
     views: { [pid]: { camera: null, positions: {
       r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
-      t1: { x: -20, y: 190 }, t2: { x: 240, y: 190 }, t3: { x: 620, y: 190 }, t4: { x: 240, y: 360 },
+      t1: { x: -20, y: 190 }, t2: { x: 240, y: 190 }, t3: { x: 620, y: 190 }, t4: { x: 330, y: 380 },
     } } },
   };
 }
@@ -61,6 +61,7 @@ export const store = {
   },
   async deleteCard(pid, id) {
     db.cards[pid] = (db.cards[pid] || []).filter(c => c.id !== id);
+    for (const c of db.cards[pid]) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
     const v = db.views[pid]; if (v) delete v.positions[id];
     persist();
   },

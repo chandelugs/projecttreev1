@@ -2,32 +2,48 @@ import { store } from './store.js';
 import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate } from './schema.js';
 import { el, toast, cardEditor, reducedMotion, loaderAfter } from './ui.js';
 
-const MIN_K = 0.15, MAX_K = 2.5;
+const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270;
+const SVGNS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 export function mountCanvas(root, projectId) {
   let alive = true;
-  const cards = new Map();   // id -> card data (shared)
-  const nodes = new Map();   // id -> element
+  const cards = new Map();    // id -> card data (shared)
+  const nodes = new Map();    // id -> element
+  const sizes = new Map();    // id -> {w,h}
+  const lines = new Map();    // "taskId|requirementId" -> <line>
+  const selected = new Set();
   let view = { camera: null, positions: {} }; // per-user
   const cam = { x: 0, y: 0, k: 1 };
-  let anim = 0, saveTimer = 0;
+  let anim = 0, saveTimer = 0, selectMode = false;
 
   const title = el('h1', { class: 'topbar-title', text: '' });
-  const readout = el('span', { class: 'zoom-readout', 'aria-live': 'off' });
-  const world = el('div', { class: 'world' });
-  const empty = el('div', { class: 'canvas-empty', hidden: true, text: 'This canvas is empty. Add a requirement or a task to begin.' });
-  const viewport = el('div', { class: 'viewport' }, world, empty,
-    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · double-click a card to edit' }));
+  const readout = el('span', { class: 'zoom-readout' });
+  const selCount = el('span', { class: 'sel-count', hidden: true });
+  const links = document.createElementNS(SVGNS, 'svg');
+  links.setAttribute('class', 'links');
+  const world = el('div', { class: 'world' }, links);
+  const empty = el('div', { class: 'canvas-empty', hidden: true, text: 'This canvas is empty. Add a requirement, then the tasks that achieve it.' });
+  const areaBox = el('div', { class: 'area-box', hidden: true });
+  const viewport = el('div', { class: 'viewport' }, world, empty, areaBox,
+    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit' }));
   const btn = (text, onclick, cls = '', label) => el('button', { class: 'btn ' + cls, type: 'button', text, onclick, 'aria-label': label || text });
+  const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
+  selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
     el('div', { class: 'topbar' },
       btn('← Projects', () => { location.hash = 'projects'; }, 'btn-quiet', 'Back to projects'),
       title,
       el('div', { class: 'topbar-group' },
-        btn('Add requirement', () => addCard('requirement'), 'btn-primary'),
-        btn('Add task', () => addCard('task'))),
+        btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
+        btn('Add task', () => commands.add('task'))),
+      el('div', { class: 'topbar-group' }, selectBtn, selCount),
+      el('div', { class: 'topbar-group' },
+        el('span', { class: 'topbar-label', text: 'Group by' }),
+        btn('Status', () => commands.group('status'), '', 'Group by status'),
+        btn('Type', () => commands.group('type'), '', 'Group by type'),
+        btn('Tidy', () => commands.tidy(), '', 'Tidy cards under their requirements')),
       el('div', { class: 'topbar-group' },
         btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
         btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
@@ -35,34 +51,48 @@ export function mountCanvas(root, projectId) {
     viewport);
   root.replaceChildren(screen);
 
-  /* ---------- camera ---------- */
+  /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
   function applyCamera() {
     world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})`;
     readout.textContent = Math.round(cam.k * 100) + '%';
   }
   function stopAnim() { cancelAnimationFrame(anim); anim = 0; }
-  function flyTo(target) {
+  // Eases the camera and/or card positions toward targets together.
+  function animate({ camera, positions }, duration) {
     stopAnim();
-    if (reducedMotion()) { Object.assign(cam, target); applyCamera(); queueSave(); return; }
-    const from = { ...cam }, start = performance.now();
+    const ids = positions ? Object.keys(positions) : [];
+    const finish = () => {
+      for (const id of ids) { view.positions[id] = positions[id]; placeCard(id); }
+      if (camera) Object.assign(cam, camera);
+      applyCamera(); positionLinks(); queueSave();
+    };
+    if (reducedMotion()) return finish();
+    const camFrom = { ...cam }, posFrom = {}, start = performance.now();
+    for (const id of ids) posFrom[id] = { ...view.positions[id] };
+    const lerp = (a, b, e) => a + (b - a) * e;
     const step = now => {
-      const t = Math.min(1, (now - start) / 700), e = easeInOut(t);
-      cam.x = from.x + (target.x - from.x) * e;
-      cam.y = from.y + (target.y - from.y) * e;
-      cam.k = from.k + (target.k - from.k) * e;
-      applyCamera();
-      if (t < 1 && alive) anim = requestAnimationFrame(step); else { anim = 0; queueSave(); }
+      if (!alive) return;
+      const t = Math.min(1, (now - start) / duration), e = easeInOut(t);
+      if (t >= 1) { anim = 0; return finish(); }
+      for (const id of ids) {
+        view.positions[id] = { x: lerp(posFrom[id].x, positions[id].x, e), y: lerp(posFrom[id].y, positions[id].y, e) };
+        placeCard(id);
+      }
+      if (camera) { cam.x = lerp(camFrom.x, camera.x, e); cam.y = lerp(camFrom.y, camera.y, e); cam.k = lerp(camFrom.k, camera.k, e); applyCamera(); }
+      if (ids.length) positionLinks();
+      anim = requestAnimationFrame(step);
     };
     anim = requestAnimationFrame(step);
   }
-  function fitView() {
+  const flyTo = target => animate({ camera: target }, 700);
+  function fitView(positions = view.positions) {
     const r = viewport.getBoundingClientRect();
     if (!nodes.size) return { x: r.width / 2, y: r.height / 2, k: 1 };
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const [id, node] of nodes) {
-      const p = view.positions[id];
+    for (const id of nodes.keys()) {
+      const p = positions[id], s = sizes.get(id);
       x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
-      x1 = Math.max(x1, p.x + node.offsetWidth); y1 = Math.max(y1, p.y + node.offsetHeight);
+      x1 = Math.max(x1, p.x + s.w); y1 = Math.max(y1, p.y + s.h);
     }
     const pad = 64, w = x1 - x0, h = y1 - y0;
     const k = clamp(Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / h), MIN_K, 1.25);
@@ -88,7 +118,7 @@ export function mountCanvas(root, projectId) {
     saveTimer = setTimeout(() => { view.camera = { ...cam }; store.saveView(projectId, view); }, 400);
   }
 
-  /* ---------- cards ---------- */
+  /* ---------- cards and links ---------- */
   function renderCard(card) {
     let node = nodes.get(card.id);
     if (!node) {
@@ -108,90 +138,198 @@ export function mountCanvas(root, projectId) {
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
       el('div', { class: 'card-title', text: card.title }), meta));
     placeCard(card.id);
+    sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
   }
   function placeCard(id) {
     const p = view.positions[id];
     nodes.get(id).style.transform = `translate(${p.x}px, ${p.y}px)`;
   }
+  function syncLinks() {
+    const want = new Set();
+    for (const c of cards.values()) {
+      if (c.type !== 'task') continue;
+      for (const r of c.requirements || []) if (cards.has(r)) want.add(c.id + '|' + r);
+    }
+    for (const [key, line] of lines) if (!want.has(key)) { line.remove(); lines.delete(key); }
+    for (const key of want) if (!lines.has(key)) { const line = document.createElementNS(SVGNS, 'line'); links.append(line); lines.set(key, line); }
+    positionLinks();
+  }
+  function positionLinks() {
+    for (const [key, line] of lines) {
+      const [a, b] = key.split('|');
+      const pa = view.positions[a], pb = view.positions[b], sa = sizes.get(a), sb = sizes.get(b);
+      line.setAttribute('x1', pa.x + sa.w / 2); line.setAttribute('y1', pa.y + sa.h / 2);
+      line.setAttribute('x2', pb.x + sb.w / 2); line.setAttribute('y2', pb.y + sb.h / 2);
+    }
+  }
+  const requirements = () => [...cards.values()].filter(c => c.type === 'requirement');
   function freeSpot() {
     const r = viewport.getBoundingClientRect();
     const n = nodes.size % 8;
     return { x: (r.width / 2 - cam.x) / cam.k - 120 + n * 24, y: (r.height / 2 - cam.y) / cam.k - 60 + n * 24 };
   }
-  async function addCard(type) {
-    const draft = {};
-    for (const f of FIELDS) draft[f.id] = f.default ?? '';
-    draft.type = type;
-    const result = await cardEditor(draft, true);
-    if (!result || !alive) return;
-    const saved = await store.saveCard(projectId, result.card);
-    cards.set(saved.id, saved);
-    view.positions[saved.id] = freeSpot();
-    const node = renderCard(saved);
-    node.classList.add('entering');
-    node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
-    empty.hidden = true;
-    queueSave();
-    toast(labelOf(CARD_TYPES, saved.type) + ' added');
-  }
   async function editCard(id) {
     const card = cards.get(id);
     if (!card) return;
-    const result = await cardEditor(card, false);
+    let deleteBlock = null;
+    if (card.type === 'requirement') {
+      const only = [...cards.values()].filter(c => c.type === 'task' && (c.requirements || []).length === 1 && c.requirements[0] === id).length;
+      if (only) deleteBlock = `${only} task${only === 1 ? ' is' : 's are'} linked only to this requirement. Link ${only === 1 ? 'it' : 'them'} to another requirement or delete ${only === 1 ? 'it' : 'them'} first.`;
+    }
+    const result = await cardEditor(card, false, { requirements: requirements(), deleteBlock });
     if (!result || !alive) return;
     if (result.action === 'delete') {
       await store.deleteCard(projectId, id);
-      cards.delete(id); nodes.get(id).remove(); nodes.delete(id); delete view.positions[id];
+      cards.delete(id); nodes.get(id).remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id];
+      selected.delete(id); refreshSelection();
+      for (const c of cards.values()) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
+      syncLinks();
       empty.hidden = nodes.size > 0;
       toast('Card deleted');
       return;
     }
     const saved = await store.saveCard(projectId, result.card);
     cards.set(id, saved);
-    renderCard(saved);
+    renderCard(saved); syncLinks();
     toast('Card saved');
   }
+
+  /* ---------- selection ---------- */
+  function refreshSelection() {
+    for (const [id, node] of nodes) node.classList.toggle('selected', selected.has(id));
+    selCount.hidden = selected.size === 0;
+    selCount.textContent = selected.size + ' selected';
+  }
+  function setSelectMode(on) {
+    selectMode = on;
+    selectBtn.setAttribute('aria-pressed', String(on));
+    viewport.classList.toggle('selecting', on);
+  }
+
+  /* ---------- command layer: every button calls one of these ---------- */
+  function applyLayout(targets, message) {
+    animate({ positions: targets, camera: fitView({ ...view.positions, ...targets }) }, 600);
+    toast(message);
+  }
+  const byY = (a, b) => view.positions[a.id].y - view.positions[b.id].y;
+  const byX = (a, b) => view.positions[a.id].x - view.positions[b.id].x;
+  function stack(columns) {
+    const targets = {}; let x = 0;
+    for (const column of columns) {
+      if (!column.length) continue;
+      let y = 0;
+      for (const c of column) { targets[c.id] = { x, y }; y += sizes.get(c.id).h + ROW_GAP; }
+      x += COL_W + COL_GAP;
+    }
+    return targets;
+  }
+  const commands = {
+    async add(type) {
+      const reqs = requirements();
+      if (type === 'task' && !reqs.length) { toast('Add a requirement first. Every task links to one.'); return; }
+      const draft = {};
+      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      draft.type = type;
+      if (type === 'task') draft.requirements = reqs.filter(r => selected.has(r.id)).map(r => r.id);
+      const result = await cardEditor(draft, true, { requirements: reqs });
+      if (!result || !alive) return;
+      const saved = await store.saveCard(projectId, result.card);
+      cards.set(saved.id, saved);
+      view.positions[saved.id] = freeSpot();
+      const node = renderCard(saved);
+      node.classList.add('entering');
+      node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
+      syncLinks();
+      empty.hidden = true;
+      queueSave();
+      toast(labelOf(CARD_TYPES, saved.type) + ' added');
+    },
+    // One column per value of a select field, in the field's own order.
+    group(fieldId) {
+      if (!cards.size) return;
+      const field = FIELDS.find(f => f.id === fieldId);
+      const all = [...cards.values()];
+      applyLayout(stack(field.options.map(o => all.filter(c => c[fieldId] === o.id).sort(byY))), 'Grouped by ' + field.label.toLowerCase());
+    },
+    // One column per requirement, with its tasks stacked beneath. A task linked to
+    // several requirements sits under the first; its lines still reach the others.
+    tidy() {
+      if (!cards.size) return;
+      const reqs = requirements().sort(byX), placed = new Set();
+      const columns = reqs.map(r => {
+        const tasks = [...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id) && (c.requirements || []).includes(r.id)).sort(byY);
+        tasks.forEach(t => placed.add(t.id));
+        return [r, ...tasks];
+      });
+      columns.push([...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id)).sort(byY));
+      applyLayout(stack(columns), 'Tidied under requirements');
+    },
+    select(ids, add = false) {
+      if (!add) selected.clear();
+      for (const id of ids) selected.add(id);
+      refreshSelection();
+    },
+  };
 
   /* ---------- gestures ---------- */
   const pointers = new Map();
   let gesture = null, lastTap = { id: null, time: 0 };
-  const startPan = e => ({ kind: 'pan', sx: e.clientX, sy: e.clientY, ox: cam.x, oy: cam.y });
   function startPinch() {
     const [a, b] = [...pointers.values()];
     return { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: cam.k };
+  }
+  function endDrag(g) {
+    if (g && g.kind === 'card' && g.origins) for (const id of Object.keys(g.origins)) nodes.get(id)?.classList.remove('dragging');
+    areaBox.hidden = true;
+    viewport.classList.remove('panning');
   }
   viewport.addEventListener('pointerdown', e => {
     if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     stopAnim();
-    if (gesture && gesture.kind === 'card') nodes.get(gesture.id)?.classList.remove('dragging');
-    if (pointers.size === 2) { gesture = startPinch(); return; }
+    if (pointers.size === 2) { endDrag(gesture); gesture = startPinch(); return; }
+    const base = { sx: e.clientX, sy: e.clientY, moved: false, shift: e.shiftKey };
     const cardEl = e.target.closest('.card');
-    if (cardEl) {
-      const id = cardEl.dataset.id, p = view.positions[id];
-      gesture = { kind: 'card', id, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y, moved: false };
-    } else {
-      gesture = startPan(e);
-      viewport.classList.add('panning');
-    }
+    if (cardEl) gesture = { ...base, kind: 'card', id: cardEl.dataset.id, origins: null };
+    else if (selectMode) gesture = { ...base, kind: 'area' };
+    else { gesture = { ...base, kind: 'pan', ox: cam.x, oy: cam.y }; viewport.classList.add('panning'); }
   });
   viewport.addEventListener('pointermove', e => {
     if (!pointers.has(e.pointerId) || !gesture) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (gesture.kind === 'pinch' && pointers.size >= 2) {
+    const g = gesture;
+    if (g.kind === 'pinch') {
+      if (pointers.size < 2) return;
       const [a, b] = [...pointers.values()];
-      zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, gesture.k * Math.hypot(a.x - b.x, a.y - b.y) / gesture.dist);
-    } else if (gesture.kind === 'pan') {
-      cam.x = gesture.ox + e.clientX - gesture.sx; cam.y = gesture.oy + e.clientY - gesture.sy;
+      zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, g.k * Math.hypot(a.x - b.x, a.y - b.y) / g.dist);
+      return;
+    }
+    const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return;
+    if (g.kind === 'pan') {
+      g.moved = true;
+      cam.x = g.ox + dx; cam.y = g.oy + dy;
       applyCamera();
-    } else if (gesture.kind === 'card') {
-      const dx = e.clientX - gesture.sx, dy = e.clientY - gesture.sy;
-      if (!gesture.moved && Math.hypot(dx, dy) < 4) return;
-      if (!gesture.moved) { gesture.moved = true; nodes.get(gesture.id).classList.add('dragging'); }
-      view.positions[gesture.id] = { x: gesture.ox + dx / cam.k, y: gesture.oy + dy / cam.k };
-      placeCard(gesture.id);
+    } else if (g.kind === 'card') {
+      if (!g.moved) {
+        g.moved = true;
+        if (!selected.has(g.id)) commands.select([g.id], g.shift);
+        g.origins = {};
+        for (const id of selected) { g.origins[id] = { ...view.positions[id] }; nodes.get(id).classList.add('dragging'); }
+      }
+      for (const id of Object.keys(g.origins)) {
+        view.positions[id] = { x: g.origins[id].x + dx / cam.k, y: g.origins[id].y + dy / cam.k };
+        placeCard(id);
+      }
+      positionLinks();
+    } else if (g.kind === 'area') {
+      g.moved = true;
+      const r = viewport.getBoundingClientRect();
+      const x = Math.min(g.sx, e.clientX) - r.left, y = Math.min(g.sy, e.clientY) - r.top;
+      areaBox.style.transform = `translate(${x}px, ${y}px) scale(${Math.abs(dx) / 100}, ${Math.abs(dy) / 100})`;
+      areaBox.hidden = false;
     }
   });
   const endPointer = e => {
@@ -201,18 +339,33 @@ export function mountCanvas(root, projectId) {
     if (!g) return;
     if (g.kind === 'pinch') {
       const rest = [...pointers.values()][0];
-      gesture = rest ? { kind: 'pan', sx: rest.x, sy: rest.y, ox: cam.x, oy: cam.y } : null;
+      gesture = rest ? { kind: 'pan', sx: rest.x, sy: rest.y, ox: cam.x, oy: cam.y, moved: true } : null;
       return;
     }
     gesture = null;
-    viewport.classList.remove('panning');
+    endDrag(g);
+    const up = e.type === 'pointerup';
     if (g.kind === 'card') {
-      nodes.get(g.id)?.classList.remove('dragging');
       if (g.moved) { lastTap = { id: null, time: 0 }; queueSave(); return; }
+      if (!up) return;
       const now = performance.now();
-      if (e.type === 'pointerup' && lastTap.id === g.id && now - lastTap.time < 400) { lastTap = { id: null, time: 0 }; editCard(g.id); }
-      else lastTap = { id: g.id, time: now };
-    } else queueSave();
+      if (lastTap.id === g.id && now - lastTap.time < 400) { lastTap = { id: null, time: 0 }; editCard(g.id); return; }
+      lastTap = { id: g.id, time: now };
+      if (g.shift) { selected.has(g.id) ? selected.delete(g.id) : selected.add(g.id); refreshSelection(); }
+      else commands.select([g.id]);
+    } else if (g.kind === 'area') {
+      if (!g.moved) { if (up) commands.select([]); return; }
+      const r = viewport.getBoundingClientRect();
+      const toWorld = (cx, cy) => ({ x: (cx - r.left - cam.x) / cam.k, y: (cy - r.top - cam.y) / cam.k });
+      const a = toWorld(Math.min(g.sx, e.clientX), Math.min(g.sy, e.clientY));
+      const b = toWorld(Math.max(g.sx, e.clientX), Math.max(g.sy, e.clientY));
+      const hit = [...nodes.keys()].filter(id => {
+        const p = view.positions[id], s = sizes.get(id);
+        return p.x < b.x && p.x + s.w > a.x && p.y < b.y && p.y + s.h > a.y;
+      });
+      commands.select(hit, g.shift);
+    } else if (g.moved) queueSave();
+    else if (up) commands.select([]);
   };
   viewport.addEventListener('pointerup', endPointer);
   viewport.addEventListener('pointercancel', endPointer);
@@ -222,6 +375,11 @@ export function mountCanvas(root, projectId) {
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, cam.k * Math.exp(-e.deltaY * 0.01));
     else { cam.x -= e.deltaX; cam.y -= e.deltaY; applyCamera(); queueSave(); }
   }, { passive: false });
+  const onKey = e => {
+    if (e.key !== 'Escape' || document.querySelector('.backdrop')) return;
+    if (selected.size) commands.select([]); else if (selectMode) setSelectMode(false);
+  };
+  document.addEventListener('keydown', onKey);
 
   /* ---------- load ---------- */
   (async () => {
@@ -237,13 +395,21 @@ export function mountCanvas(root, projectId) {
       if (!view.positions[card.id]) view.positions[card.id] = { x: (i % 4) * 290, y: Math.floor(i / 4) * 180 };
       renderCard(card);
     });
+    syncLinks();
     empty.hidden = list.length > 0;
     Object.assign(cam, view.camera || fitView());
     applyCamera();
+    // Card heights shift once web fonts arrive; re-measure so links stay centred.
+    document.fonts?.ready.then(() => {
+      if (!alive) return;
+      for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
+      positionLinks();
+    });
   })();
 
   return () => {
     alive = false; stopAnim();
+    document.removeEventListener('keydown', onKey);
     clearTimeout(saveTimer);
     if (cards.size || view.camera) { view.camera = { ...cam }; store.saveView(projectId, view); }
   };

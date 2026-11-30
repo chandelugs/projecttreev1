@@ -65,42 +65,69 @@ export function confirmDialog({ title, body, confirmLabel }) {
   });
 }
 
-// Card form built from FIELDS. Resolves {action:'save', card} | {action:'delete'} | null.
-export function cardEditor(card, isNew) {
+// Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
+// ctx.deleteBlock, if set, is the reason this card cannot be deleted yet.
+// Resolves {action:'save', card} | {action:'delete'} | null.
+export function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
     const inputs = {};
     const grid = el('div', { class: 'modal-grid' });
-    for (const f of FIELDS) {
+    const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    const fail = message => { error.textContent = message; error.hidden = false; };
+    const fields = FIELDS.filter(f => !f.onlyFor || f.onlyFor === card.type);
+    for (const f of fields) {
       const id = 'card-field-' + f.id;
-      let input;
-      if (f.kind === 'select') {
-        input = el('select', { id });
-        for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
+      const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
+      if (f.kind === 'links') {
+        const current = new Set(card[f.id] || []);
+        const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
+        for (const r of ctx.requirements || []) {
+          const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
+          box.checked = current.has(r.id);
+          list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
+        }
+        inputs[f.id] = list;
+        wrap.append(el('span', { class: 'field-label', text: f.label }), list);
       } else {
-        input = el('input', { id, type: f.kind === 'date' ? 'date' : 'text', required: !!f.required, autocomplete: 'off' });
+        let input;
+        if (f.kind === 'select') {
+          input = el('select', { id, disabled: !!f.fixed });
+          for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
+        } else {
+          input = el('input', { id, type: f.kind === 'date' ? 'date' : 'text', required: !!f.required, autocomplete: 'off' });
+        }
+        input.value = card[f.id] ?? f.default ?? '';
+        inputs[f.id] = input;
+        wrap.append(el('label', { for: id, text: f.label }), input);
       }
-      input.value = card[f.id] ?? f.default ?? '';
-      inputs[f.id] = input;
-      grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), input));
+      grid.append(wrap);
     }
+    const typeLabel = (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
+    const heading = (isNew ? 'New ' : 'Edit ') + typeLabel.toLowerCase();
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
-    const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add card' : 'Save' });
-    const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': isNew ? 'New card' : 'Edit card' },
-      el('h2', { text: isNew ? 'New card' : 'Edit card' }), grid,
+    const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
+    const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
+      el('h2', { text: heading }), grid, error,
       el('div', { class: 'modal-actions' }, isNew ? null : del, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { close(); resolve(v); };
     modal.addEventListener('submit', e => {
       e.preventDefault();
       const next = { ...card };
-      for (const f of FIELDS) next[f.id] = inputs[f.id].value.trim();
-      if (!next.title) { inputs.title.focus(); return; }
+      for (const f of fields) {
+        if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
+        else next[f.id] = inputs[f.id].value.trim();
+      }
+      if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }
+      const links = fields.find(f => f.kind === 'links');
+      if (links && !next[links.id].length) { fail('Link this task to at least one requirement.'); return; }
       done({ action: 'save', card: next });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));
     del.addEventListener('click', () => {
+      if (ctx.deleteBlock) return fail(ctx.deleteBlock);
       if (del.classList.contains('armed')) return done({ action: 'delete' });
       del.classList.add('armed'); del.textContent = 'Confirm delete';
     });

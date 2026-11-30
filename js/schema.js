@@ -17,7 +17,9 @@ export const PRIORITIES = [
 ];
 export const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
-  { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task' },
+  { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
+  // Tasks must link to at least one requirement; a task may link to several.
+  { id: 'requirements', label: 'Linked requirements', kind: 'links', onlyFor: 'task', wide: true },
   { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
   { id: 'assignee', label: 'Assignee', kind: 'text' },
   { id: 'due', label: 'Due date', kind: 'date' },
