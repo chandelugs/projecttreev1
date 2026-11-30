@@ -1,5 +1,6 @@
 import { store } from './store.js';
 import { nav } from './nav.js';
+import { ASSIGNEES, slug } from './schema.js';
 import { el, loaderAfter } from './ui.js';
 import { mountProjects } from './projects.js';
 import { mountCanvas } from './canvas.js';
@@ -13,7 +14,9 @@ let unmount = null;
 function route() {
   if (unmount) unmount();
   const r = nav.route;
-  unmount = r.startsWith('p-') ? mountCanvas(app, r.slice(2)) : mountProjects(app);
+  const person = r.startsWith('a-') && ASSIGNEES.find(a => slug(a.id) === r.slice(2));
+  if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });
+  else unmount = r.startsWith('p-') ? mountCanvas(app, { kind: 'project', id: r.slice(2) }) : mountProjects(app);
 }
 
 const clear = loaderAfter(app, () => el('div', { class: 'canvas-empty', text: 'Loading Project Tree…' }));

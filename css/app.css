@@ -171,6 +171,10 @@ button, input, select { font: inherit; color: inherit; }
 }
 .busy.show { opacity: 1; }
 .overdue { color: var(--danger); font-weight: 600; }
+.col-label { position: absolute; left: 0; top: 0; white-space: nowrap; font: 500 22px/1.2 var(--font-display); color: var(--muted); animation: screen-in 300ms ease-out; pointer-events: none; }
+select.btn { padding-right: 8px; }
+.section-title { font: 500 15px/1.2 var(--font-body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-size: 12px; font-weight: 600; }
+.people { display: flex; flex-wrap: wrap; gap: 8px; }
 .prio-high { color: var(--ink); font-weight: 600; }
 .project-health { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 

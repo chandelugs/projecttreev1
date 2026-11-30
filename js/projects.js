@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { CARD_TYPES, formatDate } from './schema.js';
+import { CARD_TYPES, ASSIGNEES, slug, formatDate } from './schema.js';
 import { el, toast, loaderAfter, confirmDialog, run } from './ui.js';
 import { nav } from './nav.js';
 
@@ -13,7 +13,9 @@ export function mountProjects(root) {
   const screen = el('div', { class: 'screen projects' },
     el('div', { class: 'projects-inner' },
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-      admin ? form : null, list));
+      el('section', {}, el('h2', { class: 'section-title', text: 'Projects' }), el('div', { class: 'projects-inner', style: 'gap:12px' }, admin ? form : null, list)),
+      el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
+        el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) }))))));
   root.replaceChildren(screen);
 
   async function refresh() {

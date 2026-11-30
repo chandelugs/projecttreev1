@@ -15,19 +15,38 @@ export const PRIORITIES = [
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
 ];
+// The team. Edit this list to add or remove assignees.
+export const ASSIGNEES = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'].map(name => ({ id: name, label: name }));
+export const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 export const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
   { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
   // A task may link to one or more requirements, or to none (a floater).
   { id: 'requirements', label: 'Linked requirements', kind: 'links', onlyFor: 'task', wide: true },
   { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
-  { id: 'assignee', label: 'Assignee', kind: 'text' },
+  { id: 'assignee', label: 'Assignee', kind: 'select', options: ASSIGNEES, optional: 'Unassigned' },
   { id: 'due', label: 'Due date', kind: 'date' },
-  { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, default: 'medium' },
+  { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
 ];
 const pad = n => String(n).padStart(2, '0');
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
+// Deadline columns for "group by deadline". Weeks run Monday to Sunday.
+export const DEADLINE_BUCKETS = [
+  { id: 'overdue', label: 'Overdue' }, { id: 'thisweek', label: 'Due this week' }, { id: 'nextweek', label: 'Due next week' },
+  { id: 'later', label: 'Later' }, { id: 'none', label: 'No deadline' }, { id: 'done', label: 'Done' },
+];
+export function deadlineBucket(card, today = todayISO()) {
+  if (card.status === 'done') return 'done';
+  if (!card.due) return 'none';
+  if (card.due < today) return 'overdue';
+  const [y, m, d] = today.split('-').map(Number);
+  const now = new Date(y, m - 1, d), toSunday = (7 - now.getDay()) % 7;
+  const iso = days => { const e = new Date(y, m - 1, d + days); return `${e.getFullYear()}-${pad(e.getMonth() + 1)}-${pad(e.getDate())}`; };
+  if (card.due <= iso(toSunday)) return 'thisweek';
+  if (card.due <= iso(toSunday + 7)) return 'nextweek';
+  return 'later';
+}
 // Health of a set of cards, read from their deadlines and priorities.
 export function summarise(cards) {
   const today = todayISO();

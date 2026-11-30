@@ -78,7 +78,7 @@ export function confirmDialog({ title, body, confirmLabel }) {
 }
 
 // Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
-// ctx.canDelete === false hides the Delete button.
+// ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
 // Resolves {action:'save', card} | {action:'delete'} | null.
 export function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
@@ -86,7 +86,7 @@ export function cardEditor(card, isNew, ctx = {}) {
     const grid = el('div', { class: 'modal-grid' });
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
     const fail = message => { error.textContent = message; error.hidden = false; };
-    const fields = FIELDS.filter(f => !f.onlyFor || f.onlyFor === card.type);
+    const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.kind === 'links' && ctx.hideLinks));
     for (const f of fields) {
       const id = 'card-field-' + f.id;
       const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
@@ -105,7 +105,10 @@ export function cardEditor(card, isNew, ctx = {}) {
         let input;
         if (f.kind === 'select') {
           input = el('select', { id, disabled: !!f.fixed });
+          if (f.optional) input.append(el('option', { value: '', text: f.optional }));
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
+          // Keep a value that is no longer in the list rather than silently dropping it.
+          if (card[f.id] && !f.options.some(o => o.id === card[f.id])) input.append(el('option', { value: card[f.id], text: card[f.id] }));
         } else {
           input = el('input', { id, type: f.kind === 'date' ? 'date' : 'text', required: !!f.required, autocomplete: 'off' });
         }

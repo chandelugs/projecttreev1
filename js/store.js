@@ -23,13 +23,14 @@ const remoteStore = {
   async createProject(name) { return call('createProject', name); },
   async deleteProject(id) { return call('deleteProject', id); },
   async loadProject(pid) { return call('loadProject', pid); },
-  async saveCard(pid, card) { return call('saveCard', pid, card); },
+  async loadAssignee(name) { return call('loadAssignee', name); },
+  async saveCard(pid, card) { const { projectName, ...rest } = card; return call('saveCard', pid, rest); },
   async deleteCard(pid, id) { return call('deleteCard', pid, id); },
   async saveView(pid, view) { return call('saveView', pid, view); },
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v3';
+const KEY = 'projecttree.v4';
 let db = null;
 const uid = () => Math.random().toString(36).slice(2, 10);
 function load() {
@@ -43,13 +44,13 @@ function seed() {
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', createdAt: Date.now() }],
     cards: { [pid]: [
-      c('r1', 'requirement', 'Colour range confirmed', 'doing', 'CMF designer', '2026-12-18', 'high'),
-      c('r2', 'requirement', 'Buckle drawing approved', 'todo', '3D designer', '2027-01-08', 'medium'),
-      c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Sourcing', '2026-11-20', 'medium', ['r1']),
-      c('t2', 'task', 'Shortlist six colourways', 'doing', 'CMF designer', '2026-12-11', 'high', ['r1']),
-      c('t3', 'task', 'Model buckle v2 with revised tang', 'todo', '3D designer', '2026-12-22', 'medium', ['r2']),
-      c('t4', 'task', 'Stitch sample in 20 mm lug width', 'flagged', 'Leather designer', '2026-11-27', 'high', ['r1', 'r2']),
-      c('t5', 'task', 'Photograph samples for management review', 'todo', '', '', 'low'),
+      c('r1', 'requirement', 'Colour range confirmed', 'doing', 'Cindy', '2026-12-18', 'high'),
+      c('r2', 'requirement', 'Buckle drawing approved', 'todo', 'Reynard', '2027-01-08', 'medium'),
+      c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Alexis', '2026-11-20', 'medium', ['r1']),
+      c('t2', 'task', 'Shortlist six colourways', 'doing', 'Cindy', '2026-12-03', 'high', ['r1']),
+      c('t3', 'task', 'Model buckle v2 with revised tang', 'todo', 'Reynard', '2026-12-22', 'medium', ['r2']),
+      c('t4', 'task', 'Stitch sample in 20 mm lug width', 'flagged', 'Jie Lin', '2026-11-27', 'high', ['r1', 'r2']),
+      c('t5', 'task', 'Photograph samples for management review', 'todo', 'Cindy', '', ''),
     ] },
     views: { [pid]: { camera: null, positions: {
       r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
@@ -74,9 +75,17 @@ const localStore = {
   async loadProject(pid) {
     const project = db.projects.find(p => p.id === pid);
     if (!project) throw new Error('That project no longer exists.');
-    return JSON.parse(JSON.stringify({ project, cards: db.cards[pid] || [], view: db.views[pid] || { camera: null, positions: {} } }));
+    const cards = (db.cards[pid] || []).map(c => ({ ...c, projectId: pid }));
+    return JSON.parse(JSON.stringify({ project, cards, view: db.views[pid] || { camera: null, positions: {} } }));
   },
-  async saveCard(pid, card) {
+  // One person's tasks from every project.
+  async loadAssignee(name) {
+    const cards = [];
+    for (const p of db.projects) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
+    const projects = db.projects.map(p => ({ id: p.id, name: p.name }));
+    return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
+  },
+  async saveCard(pid, { projectName, ...card }) {
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) { card = { ...card, id: uid() }; list.push(card); }
     else { const i = list.findIndex(c => c.id === card.id); if (i >= 0) list[i] = { ...card }; else list.push({ ...card }); }

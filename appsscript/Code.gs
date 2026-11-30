@@ -89,7 +89,7 @@ function need_(ok, message) { if (!ok) throw new Error(message); }
 /* ---------- cards ---------- */
 function toCard_(r) {
   const c = {};
-  Object.keys(r).forEach(function (k) { if (k !== '_row' && k !== 'projectId') c[k] = r[k]; });
+  Object.keys(r).forEach(function (k) { if (k !== '_row') c[k] = r[k]; });
   c.requirements = r.requirements ? String(r.requirements).split(',').filter(String) : [];
   return c;
 }
@@ -142,10 +142,27 @@ function loadProject(pid) {
   const p = table_('Projects').rows.filter(function (r) { return r.id === pid; })[0];
   need_(p, 'That project no longer exists.');
   const cards = table_('Cards').rows.filter(function (r) { return r.projectId === pid; }).map(toCard_);
-  const v = table_('Views').rows.filter(function (r) { return r.email === me.email && r.projectId === pid; })[0];
+  return { project: { id: p.id, name: p.name }, cards: cards, view: view_(me, pid) };
+}
+
+function view_(me, key) {
+  const v = table_('Views').rows.filter(function (r) { return r.email === me.email && r.projectId === key; })[0];
   let view = { camera: null, positions: {} };
   if (v) { try { view = JSON.parse(v.view); } catch (e) {} }
-  return { project: { id: p.id, name: p.name }, cards: cards, view: view };
+  return view;
+}
+
+// One person's tasks from every project. Its saved view is filed under "@name".
+function loadAssignee(name) {
+  const me = me_();
+  name = String(name || '');
+  const projects = table_('Projects').rows.map(function (p) { return { id: p.id, name: p.name }; });
+  const names = {};
+  projects.forEach(function (p) { names[p.id] = p.name; });
+  const cards = table_('Cards').rows
+    .filter(function (r) { return r.type === 'task' && r.assignee === name && names[r.projectId]; })
+    .map(function (r) { const c = toCard_(r); c.projectName = names[r.projectId]; return c; });
+  return { project: { id: '@' + name, name: name }, cards: cards, projects: projects, view: view_(me, '@' + name) };
 }
 
 function saveCard(pid, card) {
@@ -159,7 +176,7 @@ function saveCard(pid, card) {
     const existing = card.id ? t.rows.filter(function (r) { return r.id === card.id && r.projectId === pid; })[0] : null;
     if (!existing) need_(me.canCreate, 'You do not have permission to add cards. Ask an admin.');
     const row = {};
-    Object.keys(card).forEach(function (k) { if (k !== '_row') row[k] = card[k]; });
+    Object.keys(card).forEach(function (k) { if (k !== '_row' && k !== 'projectName') row[k] = card[k]; });
     row.id = existing ? existing.id : Utilities.getUuid().slice(0, 8);
     row.type = existing ? existing.type : card.type;
     row.projectId = pid;
