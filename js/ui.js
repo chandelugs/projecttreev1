@@ -30,6 +30,18 @@ export function loaderAfter(container, makeNode, ms = 300) {
   return () => { clearTimeout(timer); if (node) node.remove(); };
 }
 
+// Wraps a save or load: shows a small "Working…" pill if it runs past 300ms and
+// toasts the reason if it fails. Resolves to null on failure.
+let busyCount = 0, busyNode = null;
+export async function run(promise) {
+  if (!busyNode) { busyNode = el('div', { class: 'busy', role: 'status', text: 'Working…' }); document.body.append(busyNode); }
+  busyCount++;
+  const timer = setTimeout(() => busyNode.classList.add('show'), 300);
+  try { return await promise; }
+  catch (e) { toast((e && e.message) || 'Something went wrong. Try again.'); return null; }
+  finally { clearTimeout(timer); if (--busyCount === 0) busyNode.classList.remove('show'); }
+}
+
 function openModal(modal) {
   const backdrop = el('div', { class: 'backdrop' }, modal);
   const previous = document.activeElement;
@@ -66,7 +78,7 @@ export function confirmDialog({ title, body, confirmLabel }) {
 }
 
 // Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
-// ctx.deleteBlock, if set, is the reason this card cannot be deleted yet.
+// ctx.canDelete === false hides the Delete button.
 // Resolves {action:'save', card} | {action:'delete'} | null.
 export function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
@@ -81,6 +93,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       if (f.kind === 'links') {
         const current = new Set(card[f.id] || []);
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
+        if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'No requirements in this project yet.' }));
         for (const r of ctx.requirements || []) {
           const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
           box.checked = current.has(r.id);
@@ -109,7 +122,7 @@ export function cardEditor(card, isNew, ctx = {}) {
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
       el('h2', { text: heading }), grid, error,
-      el('div', { class: 'modal-actions' }, isNew ? null : del, el('span', { class: 'spacer' }), cancel, save));
+      el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { close(); resolve(v); };
     modal.addEventListener('submit', e => {
@@ -120,14 +133,11 @@ export function cardEditor(card, isNew, ctx = {}) {
         else next[f.id] = inputs[f.id].value.trim();
       }
       if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }
-      const links = fields.find(f => f.kind === 'links');
-      if (links && !next[links.id].length) { fail('Link this task to at least one requirement.'); return; }
       done({ action: 'save', card: next });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));
     del.addEventListener('click', () => {
-      if (ctx.deleteBlock) return fail(ctx.deleteBlock);
       if (del.classList.contains('armed')) return done({ action: 'delete' });
       del.classList.add('armed'); del.textContent = 'Confirm delete';
     });

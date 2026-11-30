@@ -1,4 +1,6 @@
 import { store } from './store.js';
+import { nav } from './nav.js';
+import { el, loaderAfter } from './ui.js';
 import { mountProjects } from './projects.js';
 import { mountCanvas } from './canvas.js';
 
@@ -10,11 +12,16 @@ let unmount = null;
 
 function route() {
   if (unmount) unmount();
-  const hash = location.hash.slice(1);
-  unmount = hash.startsWith('p-') ? mountCanvas(app, hash.slice(2)) : mountProjects(app);
+  const r = nav.route;
+  unmount = r.startsWith('p-') ? mountCanvas(app, r.slice(2)) : mountProjects(app);
 }
 
+const clear = loaderAfter(app, () => el('div', { class: 'canvas-empty', text: 'Loading Project Tree…' }));
 store.init().then(() => {
-  window.addEventListener('hashchange', route);
+  clear();
+  nav.onChange(route);
   route();
+}, e => {
+  clear();
+  app.replaceChildren(el('div', { class: 'canvas-empty', text: 'Project Tree could not load. ' + ((e && e.message) || '') }));
 });

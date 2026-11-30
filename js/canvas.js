@@ -1,6 +1,7 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate } from './schema.js';
-import { el, toast, cardEditor, reducedMotion, loaderAfter } from './ui.js';
+import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue } from './schema.js';
+import { el, toast, cardEditor, reducedMotion, loaderAfter, run } from './ui.js';
+import { nav } from './nav.js';
 
 const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270;
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -24,7 +25,7 @@ export function mountCanvas(root, projectId) {
   const links = document.createElementNS(SVGNS, 'svg');
   links.setAttribute('class', 'links');
   const world = el('div', { class: 'world' }, links);
-  const empty = el('div', { class: 'canvas-empty', hidden: true, text: 'This canvas is empty. Add a requirement, then the tasks that achieve it.' });
+  const empty = el('div', { class: 'canvas-empty', hidden: true, text: 'This canvas is empty.' });
   const areaBox = el('div', { class: 'area-box', hidden: true });
   const viewport = el('div', { class: 'viewport' }, world, empty, areaBox,
     el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit' }));
@@ -33,11 +34,11 @@ export function mountCanvas(root, projectId) {
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
     el('div', { class: 'topbar' },
-      btn('← Projects', () => { location.hash = 'projects'; }, 'btn-quiet', 'Back to projects'),
+      btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       title,
-      el('div', { class: 'topbar-group' },
+      store.me.canCreate ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
-        btn('Add task', () => commands.add('task'))),
+        btn('Add task', () => commands.add('task'))) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         el('span', { class: 'topbar-label', text: 'Group by' }),
@@ -115,7 +116,7 @@ export function mountCanvas(root, projectId) {
   }
   function queueSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { view.camera = { ...cam }; store.saveView(projectId, view); }, 400);
+    saveTimer = setTimeout(() => { view.camera = { ...cam }; store.saveView(projectId, view).catch(() => {}); }, store.viewSaveDelay);
   }
 
   /* ---------- cards and links ---------- */
@@ -130,8 +131,8 @@ export function mountCanvas(root, projectId) {
     node.dataset.status = card.status;
     const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
-    if (card.due) meta.append(el('span', { text: 'Due ' + formatDate(card.due) }));
-    if (card.priority) meta.append(el('span', { text: labelOf(PRIORITIES, card.priority) + ' priority' }));
+    if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
+    if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
     node.replaceChildren(el('div', { class: 'card-body' },
       el('div', { class: 'card-top' },
         el('span', { class: 'card-type', text: labelOf(CARD_TYPES, card.type) }),
@@ -169,27 +170,45 @@ export function mountCanvas(root, projectId) {
     const n = nodes.size % 8;
     return { x: (r.width / 2 - cam.x) / cam.k - 120 + n * 24, y: (r.height / 2 - cam.y) / cam.k - 60 + n * 24 };
   }
+  function removeCard(id) {
+    cards.delete(id); nodes.get(id)?.remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id]; selected.delete(id);
+  }
+  // Brings the canvas in line with the shared card list. Cards this user has not
+  // placed yet (for example, ones a teammate just added) land in a row beneath the rest.
+  function applyCards(list) {
+    let x0 = 0, y1 = -40, slot = 0;
+    if (nodes.size) {
+      x0 = Infinity; y1 = -Infinity;
+      for (const id of nodes.keys()) { x0 = Math.min(x0, view.positions[id].x); y1 = Math.max(y1, view.positions[id].y + sizes.get(id).h); }
+    }
+    const seen = new Set();
+    for (const card of list) {
+      seen.add(card.id);
+      const prev = cards.get(card.id);
+      cards.set(card.id, card);
+      if (!view.positions[card.id]) { view.positions[card.id] = { x: x0 + (slot % 4) * 300, y: y1 + 40 + Math.floor(slot / 4) * 190 }; slot++; }
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
+    }
+    for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
+    syncLinks(); refreshSelection();
+    empty.hidden = nodes.size > 0;
+  }
   async function editCard(id) {
     const card = cards.get(id);
     if (!card) return;
-    let deleteBlock = null;
-    if (card.type === 'requirement') {
-      const only = [...cards.values()].filter(c => c.type === 'task' && (c.requirements || []).length === 1 && c.requirements[0] === id).length;
-      if (only) deleteBlock = `${only} task${only === 1 ? ' is' : 's are'} linked only to this requirement. Link ${only === 1 ? 'it' : 'them'} to another requirement or delete ${only === 1 ? 'it' : 'them'} first.`;
-    }
-    const result = await cardEditor(card, false, { requirements: requirements(), deleteBlock });
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate });
     if (!result || !alive) return;
     if (result.action === 'delete') {
-      await store.deleteCard(projectId, id);
-      cards.delete(id); nodes.get(id).remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id];
-      selected.delete(id); refreshSelection();
+      if (!await run(store.deleteCard(projectId, id)) || !alive) return;
+      removeCard(id);
       for (const c of cards.values()) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
-      syncLinks();
+      syncLinks(); refreshSelection();
       empty.hidden = nodes.size > 0;
       toast('Card deleted');
       return;
     }
-    const saved = await store.saveCard(projectId, result.card);
+    const saved = await run(store.saveCard(projectId, result.card));
+    if (!saved || !alive) return;
     cards.set(id, saved);
     renderCard(saved); syncLinks();
     toast('Card saved');
@@ -227,14 +246,14 @@ export function mountCanvas(root, projectId) {
   const commands = {
     async add(type) {
       const reqs = requirements();
-      if (type === 'task' && !reqs.length) { toast('Add a requirement first. Every task links to one.'); return; }
       const draft = {};
       for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
       draft.type = type;
       if (type === 'task') draft.requirements = reqs.filter(r => selected.has(r.id)).map(r => r.id);
       const result = await cardEditor(draft, true, { requirements: reqs });
       if (!result || !alive) return;
-      const saved = await store.saveCard(projectId, result.card);
+      const saved = await run(store.saveCard(projectId, result.card));
+      if (!saved || !alive) return;
       cards.set(saved.id, saved);
       view.positions[saved.id] = freeSpot();
       const node = renderCard(saved);
@@ -253,7 +272,7 @@ export function mountCanvas(root, projectId) {
       applyLayout(stack(field.options.map(o => all.filter(c => c[fieldId] === o.id).sort(byY))), 'Grouped by ' + field.label.toLowerCase());
     },
     // One column per requirement, with its tasks stacked beneath. A task linked to
-    // several requirements sits under the first; its lines still reach the others.
+    // several requirements sits under the first; floaters get a final column of their own.
     tidy() {
       if (!cards.size) return;
       const reqs = requirements().sort(byX), placed = new Set();
@@ -384,19 +403,14 @@ export function mountCanvas(root, projectId) {
   /* ---------- load ---------- */
   (async () => {
     const clear = loaderAfter(viewport, () => el('div', { class: 'canvas-empty', text: 'Loading canvas…' }));
-    const [project, list, savedView] = await Promise.all([store.getProject(projectId), store.listCards(projectId), store.getView(projectId)]);
+    const data = await run(store.loadProject(projectId));
     clear();
     if (!alive) return;
-    if (!project) { location.hash = 'projects'; return; }
-    title.textContent = project.name;
-    view = savedView;
-    list.forEach((card, i) => {
-      cards.set(card.id, card);
-      if (!view.positions[card.id]) view.positions[card.id] = { x: (i % 4) * 290, y: Math.floor(i / 4) * 180 };
-      renderCard(card);
-    });
-    syncLinks();
-    empty.hidden = list.length > 0;
+    if (!data) { nav.go('projects'); return; }
+    title.textContent = data.project.name;
+    view = data.view;
+    for (const id of Object.keys(view.positions)) if (!data.cards.some(c => c.id === id)) delete view.positions[id];
+    applyCards(data.cards);
     Object.assign(cam, view.camera || fitView());
     applyCamera();
     // Card heights shift once web fonts arrive; re-measure so links stay centred.
@@ -407,10 +421,19 @@ export function mountCanvas(root, projectId) {
     });
   })();
 
+  // The shared backend has no live push, so pick up teammates' changes periodically.
+  const poll = store.remote ? setInterval(async () => {
+    if (document.hidden || gesture || anim || document.querySelector('.backdrop')) return;
+    try {
+      const data = await store.loadProject(projectId);
+      if (alive && data && !gesture && !document.querySelector('.backdrop')) applyCards(data.cards);
+    } catch {}
+  }, 30000) : 0;
+
   return () => {
-    alive = false; stopAnim();
+    alive = false; stopAnim(); clearInterval(poll);
     document.removeEventListener('keydown', onKey);
     clearTimeout(saveTimer);
-    if (cards.size || view.camera) { view.camera = { ...cam }; store.saveView(projectId, view); }
+    if (cards.size || view.camera) { view.camera = { ...cam }; store.saveView(projectId, view).catch(() => {}); }
   };
 }

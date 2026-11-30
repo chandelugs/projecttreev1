@@ -1,0 +1,1057 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project Tree</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&display=swap">
+<style>
+/* Layout: one full-height app. Projects screen is a centred column of project rows;
+   the canvas screen is a slim top bar over an endless surface of cards. */
+:root {
+  --bg: #f2f4f7; --surface: #ffffff; --canvas: #e8ebf0; --ink: #18212f; --muted: #5b6676;
+  --line: #d6dbe3; --link: #98a2b2; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
+  --st-todo: #7a8494; --st-doing: #2f6fde; --st-done: #2a8c5c; --st-flagged: #d64a3a;
+  --shadow: 0 1px 2px rgba(24,33,47,.08), 0 6px 18px rgba(24,33,47,.08);
+  --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
+  --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
+    --line: #2d3542; --link: #56617a; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+    --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
+  --line: #2d3542; --link: #56617a; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+  --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font-body); overflow: hidden; }
+[hidden] { display: none !important; }
+#app { height: 100%; }
+.screen { height: 100%; display: flex; flex-direction: column; animation: screen-in 240ms ease-out; }
+@keyframes screen-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Controls */
+button, input, select { font: inherit; color: inherit; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); cursor: pointer; font-weight: 500; white-space: nowrap;
+  transition: transform 120ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out;
+}
+.btn:hover { border-color: var(--muted); }
+.btn:active { transform: scale(.94); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn-danger { color: var(--danger); }
+.btn-danger.armed { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+.btn-quiet { border-color: transparent; background: transparent; }
+.btn-icon { min-width: 40px; padding: 0; font-size: 18px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.field input, .field select, .text-input {
+  min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); width: 100%; min-width: 0;
+}
+
+/* Projects screen */
+.projects { overflow-y: auto; padding-block: 40px; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
+.projects-inner { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+.projects h1 { font: 700 34px/1.1 var(--font-display); margin: 0; text-wrap: balance; }
+.projects .lede { color: var(--muted); margin: 6px 0 0; }
+.new-project { display: flex; gap: 8px; flex-wrap: wrap; }
+.new-project .text-input { flex: 1 1 220px; }
+.project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.project-row { display: flex; align-items: stretch; gap: 8px; animation: row-in 260ms ease-out; }
+@keyframes row-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.project-open {
+  flex: 1; min-width: 0; text-align: left; padding: 14px 16px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  transition: transform 120ms ease-out, border-color 200ms ease-out;
+}
+.project-open:hover { border-color: var(--accent); }
+.project-open:active { transform: scale(.985); }
+.project-name { font: 500 19px/1.25 var(--font-display); overflow-wrap: anywhere; }
+.project-meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.empty { color: var(--muted); padding: 24px; border: 1px dashed var(--line); border-radius: 10px; text-align: center; }
+.skeleton { height: 66px; border-radius: 10px; background: var(--line); animation: pulse 1.1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .35; } to { opacity: .8; } }
+
+/* Canvas screen */
+.topbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 8px;
+  padding-left: var(--gutter-l); padding-right: var(--gutter-r);
+  background: var(--surface); border-bottom: 1px solid var(--line); z-index: 2;
+}
+.topbar-title { font: 500 18px/1.2 var(--font-display); margin: 0 8px 0 4px; min-width: 0; overflow-wrap: anywhere; flex: 1 1 140px; }
+.topbar-group { display: flex; align-items: center; gap: 6px; }
+.zoom-readout { min-width: 48px; text-align: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.viewport.panning { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.canvas-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; padding: 24px; text-align: center; }
+.canvas-hint { position: absolute; left: var(--gutter-l); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); color: var(--muted); font-size: 12px; pointer-events: none; }
+
+.card { position: absolute; left: 0; top: 0; width: 230px; cursor: grab; }
+.card[data-type="requirement"] { width: 270px; }
+.card.dragging { cursor: grabbing; z-index: 5; }
+.card-body {
+  background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--st);
+  border-radius: 8px; box-shadow: var(--shadow); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px;
+  transition: transform 150ms ease-out;
+}
+.card.entering .card-body { animation: card-in 260ms ease-out; }
+@keyframes card-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+.card.dragging .card-body { transform: scale(1.03); }
+.card[data-status="todo"] { --st: var(--st-todo); }
+.card[data-status="doing"] { --st: var(--st-doing); }
+.card[data-status="done"] { --st: var(--st-done); }
+.card[data-status="flagged"] { --st: var(--st-flagged); }
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-type { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.card[data-type="requirement"] .card-type { color: var(--on-accent); background: var(--accent); padding: 2px 7px; border-radius: 4px; }
+.card-edit { min-height: 26px; padding: 0 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; transition: transform 120ms ease-out; }
+.card-edit:hover { color: var(--ink); border-color: var(--muted); }
+.card-edit:active { transform: scale(.94); }
+.card-title { font-weight: 600; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.card[data-type="requirement"] .card-title { font: 500 18px/1.25 var(--font-display); }
+.card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); align-items: center; font-variant-numeric: tabular-nums; }
+.card-meta b { font-weight: 500; color: var(--ink); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--ink); }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
+
+/* Links, selection, select-area */
+.links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.links line { stroke: var(--link); stroke-width: 2; stroke-linecap: round; }
+.card.selected .card-body { outline: 3px solid var(--accent); outline-offset: 2px; }
+.viewport.selecting { cursor: crosshair; }
+.area-box { position: absolute; left: 0; top: 0; width: 100px; height: 100px; transform-origin: 0 0; background: var(--accent); opacity: .18; pointer-events: none; }
+.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.topbar-label { color: var(--muted); font-size: 13px; }
+.sel-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.link-list { display: flex; flex-direction: column; gap: 2px; max-height: 170px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.field label.check { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink); cursor: pointer; }
+.field label.check input { width: 18px; height: 18px; min-height: 0; flex: none; }
+.field-label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.form-error { color: var(--danger); font-weight: 500; }
+.field select:disabled { opacity: .6; }
+
+/* Dialogs */
+.backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(10,14,20,.45); display: grid; place-items: center; padding: 16px; opacity: 0; transition: opacity 200ms ease-out; }
+.backdrop.show { opacity: 1; }
+.modal { width: min(440px, 100%); max-height: 100%; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 14px; transform: translateY(12px) scale(.98); transition: transform 240ms ease-out; }
+.backdrop.show .modal { transform: none; }
+.modal h2 { font: 500 21px/1.2 var(--font-display); margin: 0; }
+.modal p { margin: 0; color: var(--muted); }
+.modal p.form-error { color: var(--danger); }
+.modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.modal-grid .wide { grid-column: 1 / -1; }
+.modal-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.modal-actions .spacer { flex: 1; }
+
+/* Toast */
+.toast {
+  position: fixed; z-index: 30; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 68px);
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-weight: 500; box-shadow: var(--shadow);
+  transform: translate(-50%, calc(-100% - 80px)); opacity: 0; pointer-events: none; max-width: calc(100% - 32px);
+  transition: transform 350ms ease-in, opacity 350ms ease-in;
+}
+.toast.show { transform: translate(-50%, 0); opacity: 1; transition-timing-function: ease-out; }
+
+.busy {
+  position: fixed; z-index: 25; right: var(--gutter-r); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 13px; color: var(--muted);
+  box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 200ms ease-out;
+}
+.busy.show { opacity: 1; }
+.overdue { color: var(--danger); font-weight: 600; }
+.prio-high { color: var(--ink); font-weight: 600; }
+.project-health { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 480px) { .modal-grid { grid-template-columns: 1fr; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  .btn, .card-edit, .project-open, .card-body, .modal { transition: none; }
+  .btn:active, .card-edit:active, .project-open:active, .card.dragging .card-body { transform: none; }
+  .modal { transform: none; }
+  .toast, .toast.show { transform: translate(-50%, 0); transition: opacity 200ms linear; }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast" role="status"></div>
+<script>
+(() => {
+'use strict';
+const __schema = (() => {
+// Single source of truth for what a card holds. Cards, the edit form and any
+// future table view all render from FIELDS, so adding a field means adding a row here.
+const CARD_TYPES = [
+  { id: 'requirement', label: 'Requirement' },
+  { id: 'task', label: 'Task' },
+];
+const STATUSES = [
+  { id: 'todo', label: 'To do' },
+  { id: 'doing', label: 'Doing' },
+  { id: 'done', label: 'Done' },
+  { id: 'flagged', label: 'Flagged' },
+];
+const PRIORITIES = [
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+const FIELDS = [
+  { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
+  { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
+  // A task may link to one or more requirements, or to none (a floater).
+  { id: 'requirements', label: 'Linked requirements', kind: 'links', onlyFor: 'task', wide: true },
+  { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
+  { id: 'assignee', label: 'Assignee', kind: 'text' },
+  { id: 'due', label: 'Due date', kind: 'date' },
+  { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, default: 'medium' },
+];
+const pad = n => String(n).padStart(2, '0');
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
+// Health of a set of cards, read from their deadlines and priorities.
+function summarise(cards) {
+  const today = todayISO();
+  const s = { requirement: 0, task: 0, overdue: 0, highOpen: 0, nextDue: '' };
+  for (const c of cards) {
+    s[c.type] = (s[c.type] || 0) + 1;
+    if (c.status === 'done') continue;
+    if (isOverdue(c, today)) s.overdue++;
+    if (c.priority === 'high') s.highOpen++;
+    if (c.due && c.due >= today && (!s.nextDue || c.due < s.nextDue)) s.nextDue = c.due;
+  }
+  return s;
+}
+const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label || '';
+function formatDate(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+return { CARD_TYPES, STATUSES, PRIORITIES, FIELDS, todayISO, isOverdue, summarise, labelOf, formatDate };
+})();
+const __nav = (() => {
+// Screen routing. On a normal site the route lives in the URL hash so a reload
+// keeps your place; inside Apps Script (a sandboxed frame) it is held in memory.
+const framed = typeof google !== 'undefined' && !!(google.script && google.script.run);
+let current = '';
+const listeners = [];
+if (!framed) window.addEventListener('hashchange', () => listeners.forEach(fn => fn()));
+const nav = {
+  get route() { return framed ? current : location.hash.slice(1); },
+  go(route) { if (framed) { current = route; listeners.forEach(fn => fn()); } else location.hash = route; },
+  onChange(fn) { listeners.push(fn); },
+};
+
+return { nav };
+})();
+const __ui = (() => {
+const { FIELDS } = __schema;
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? '' : v);
+  }
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+
+let toastTimer = 0;
+function toast(message) {
+  const t = document.getElementById('toast');
+  t.textContent = message;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// Shows a placeholder only if the wait passes 300ms. Returns a function that clears it.
+function loaderAfter(container, makeNode, ms = 300) {
+  let node = null;
+  const timer = setTimeout(() => { node = makeNode(); container.append(node); }, ms);
+  return () => { clearTimeout(timer); if (node) node.remove(); };
+}
+
+// Wraps a save or load: shows a small "Working…" pill if it runs past 300ms and
+// toasts the reason if it fails. Resolves to null on failure.
+let busyCount = 0, busyNode = null;
+async function run(promise) {
+  if (!busyNode) { busyNode = el('div', { class: 'busy', role: 'status', text: 'Working…' }); document.body.append(busyNode); }
+  busyCount++;
+  const timer = setTimeout(() => busyNode.classList.add('show'), 300);
+  try { return await promise; }
+  catch (e) { toast((e && e.message) || 'Something went wrong. Try again.'); return null; }
+  finally { clearTimeout(timer); if (--busyCount === 0) busyNode.classList.remove('show'); }
+}
+
+function openModal(modal) {
+  const backdrop = el('div', { class: 'backdrop' }, modal);
+  const previous = document.activeElement;
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    document.removeEventListener('keydown', onKey);
+    backdrop.classList.remove('show');
+    setTimeout(() => backdrop.remove(), reducedMotion() ? 0 : 200);
+    if (previous && previous.focus) previous.focus();
+  };
+  const onKey = e => { if (e.key === 'Escape') modal.dispatchEvent(new CustomEvent('dismiss')); };
+  document.addEventListener('keydown', onKey);
+  backdrop.addEventListener('pointerdown', e => { if (e.target === backdrop) modal.dispatchEvent(new CustomEvent('dismiss')); });
+  document.body.append(backdrop);
+  requestAnimationFrame(() => backdrop.classList.add('show'));
+  return close;
+}
+
+function confirmDialog({ title, body, confirmLabel }) {
+  return new Promise(resolve => {
+    const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    const ok = el('button', { class: 'btn btn-danger armed', type: 'button', text: confirmLabel });
+    const modal = el('div', { class: 'modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+      el('h2', { text: title }), el('p', { text: body }),
+      el('div', { class: 'modal-actions' }, cancel, ok));
+    const close = openModal(modal);
+    const done = v => { close(); resolve(v); };
+    cancel.addEventListener('click', () => done(false));
+    ok.addEventListener('click', () => done(true));
+    modal.addEventListener('dismiss', () => done(false));
+    cancel.focus();
+  });
+}
+
+// Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
+// ctx.canDelete === false hides the Delete button.
+// Resolves {action:'save', card} | {action:'delete'} | null.
+function cardEditor(card, isNew, ctx = {}) {
+  return new Promise(resolve => {
+    const inputs = {};
+    const grid = el('div', { class: 'modal-grid' });
+    const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    const fail = message => { error.textContent = message; error.hidden = false; };
+    const fields = FIELDS.filter(f => !f.onlyFor || f.onlyFor === card.type);
+    for (const f of fields) {
+      const id = 'card-field-' + f.id;
+      const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
+      if (f.kind === 'links') {
+        const current = new Set(card[f.id] || []);
+        const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
+        if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'No requirements in this project yet.' }));
+        for (const r of ctx.requirements || []) {
+          const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
+          box.checked = current.has(r.id);
+          list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
+        }
+        inputs[f.id] = list;
+        wrap.append(el('span', { class: 'field-label', text: f.label }), list);
+      } else {
+        let input;
+        if (f.kind === 'select') {
+          input = el('select', { id, disabled: !!f.fixed });
+          for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
+        } else {
+          input = el('input', { id, type: f.kind === 'date' ? 'date' : 'text', required: !!f.required, autocomplete: 'off' });
+        }
+        input.value = card[f.id] ?? f.default ?? '';
+        inputs[f.id] = input;
+        wrap.append(el('label', { for: id, text: f.label }), input);
+      }
+      grid.append(wrap);
+    }
+    const typeLabel = (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
+    const heading = (isNew ? 'New ' : 'Edit ') + typeLabel.toLowerCase();
+    const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
+    const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
+    const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
+      el('h2', { text: heading }), grid, error,
+      el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, el('span', { class: 'spacer' }), cancel, save));
+    const close = openModal(modal);
+    const done = v => { close(); resolve(v); };
+    modal.addEventListener('submit', e => {
+      e.preventDefault();
+      const next = { ...card };
+      for (const f of fields) {
+        if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
+        else next[f.id] = inputs[f.id].value.trim();
+      }
+      if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }
+      done({ action: 'save', card: next });
+    });
+    cancel.addEventListener('click', () => done(null));
+    modal.addEventListener('dismiss', () => done(null));
+    del.addEventListener('click', () => {
+      if (del.classList.contains('armed')) return done({ action: 'delete' });
+      del.classList.add('armed'); del.textContent = 'Confirm delete';
+    });
+    inputs.title.focus();
+  });
+}
+
+return { reducedMotion, el, toast, loaderAfter, run, confirmDialog, cardEditor };
+})();
+const __store = (() => {
+// Data layer. Every screen talks to this async API only. Two backends sit behind it:
+//  - remote: the team's Google Sheet, reached through Apps Script (appsscript/Code.gs)
+//  - local:  this browser's storage, used for previews and development
+// Shared data (projects, cards) and per-user data (views) are kept apart on purpose.
+const { summarise } = __schema;
+const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
+
+/* ---------- remote: Apps Script ---------- */
+const call = (fn, ...args) => new Promise((resolve, reject) =>
+  google.script.run
+    .withSuccessHandler(resolve)
+    .withFailureHandler(e => reject(new Error(String((e && e.message) || e).replace(/^Error:\s*/, ''))))[fn](...args));
+let bootCache = null;
+const remoteStore = {
+  remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
+  async init() { bootCache = await call('boot'); this.me = bootCache.me; },
+  async listProjects() {
+    const data = bootCache || await call('boot');
+    bootCache = null;
+    return data.projects;
+  },
+  async createProject(name) { return call('createProject', name); },
+  async deleteProject(id) { return call('deleteProject', id); },
+  async loadProject(pid) { return call('loadProject', pid); },
+  async saveCard(pid, card) { return call('saveCard', pid, card); },
+  async deleteCard(pid, id) { return call('deleteCard', pid, id); },
+  async saveView(pid, view) { return call('saveView', pid, view); },
+};
+
+/* ---------- local: browser storage ---------- */
+const KEY = 'projecttree.v3';
+let db = null;
+const uid = () => Math.random().toString(36).slice(2, 10);
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch {}
+  return null;
+}
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
+function seed() {
+  const pid = 'example';
+  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements });
+  return {
+    projects: [{ id: pid, name: 'Example: new strap collection', createdAt: Date.now() }],
+    cards: { [pid]: [
+      c('r1', 'requirement', 'Colour range confirmed', 'doing', 'CMF designer', '2026-12-18', 'high'),
+      c('r2', 'requirement', 'Buckle drawing approved', 'todo', '3D designer', '2027-01-08', 'medium'),
+      c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Sourcing', '2026-11-20', 'medium', ['r1']),
+      c('t2', 'task', 'Shortlist six colourways', 'doing', 'CMF designer', '2026-12-11', 'high', ['r1']),
+      c('t3', 'task', 'Model buckle v2 with revised tang', 'todo', '3D designer', '2026-12-22', 'medium', ['r2']),
+      c('t4', 'task', 'Stitch sample in 20 mm lug width', 'flagged', 'Leather designer', '2026-11-27', 'high', ['r1', 'r2']),
+      c('t5', 'task', 'Photograph samples for management review', 'todo', '', '', 'low'),
+    ] },
+    views: { [pid]: { camera: null, positions: {
+      r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
+      t1: { x: -20, y: 190 }, t2: { x: 240, y: 190 }, t3: { x: 620, y: 190 }, t4: { x: 330, y: 380 }, t5: { x: 940, y: 300 },
+    } } },
+  };
+}
+const localStore = {
+  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true },
+  async init() { db = load(); if (!db) { db = seed(); persist(); } },
+  async listProjects() { return db.projects.map(p => ({ ...p, summary: summarise(db.cards[p.id] || []) })); },
+  async createProject(name) {
+    const p = { id: uid(), name, createdAt: Date.now() };
+    db.projects.push(p); db.cards[p.id] = []; persist();
+    return p;
+  },
+  async deleteProject(id) {
+    db.projects = db.projects.filter(p => p.id !== id);
+    delete db.cards[id]; delete db.views[id]; persist();
+    return true;
+  },
+  async loadProject(pid) {
+    const project = db.projects.find(p => p.id === pid);
+    if (!project) throw new Error('That project no longer exists.');
+    return JSON.parse(JSON.stringify({ project, cards: db.cards[pid] || [], view: db.views[pid] || { camera: null, positions: {} } }));
+  },
+  async saveCard(pid, card) {
+    const list = db.cards[pid] || (db.cards[pid] = []);
+    if (!card.id) { card = { ...card, id: uid() }; list.push(card); }
+    else { const i = list.findIndex(c => c.id === card.id); if (i >= 0) list[i] = { ...card }; else list.push({ ...card }); }
+    persist();
+    return { ...card };
+  },
+  async deleteCard(pid, id) {
+    db.cards[pid] = (db.cards[pid] || []).filter(c => c.id !== id);
+    for (const c of db.cards[pid]) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
+    const v = db.views[pid]; if (v) delete v.positions[id];
+    persist();
+    return true;
+  },
+  async saveView(pid, view) { db.views[pid] = JSON.parse(JSON.stringify(view)); persist(); return true; },
+};
+
+const store = remote ? remoteStore : localStore;
+
+return { store };
+})();
+const __projects = (() => {
+const { store } = __store;
+const { CARD_TYPES, formatDate } = __schema;
+const { el, toast, loaderAfter, confirmDialog, run } = __ui;
+const { nav } = __nav;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function mountProjects(root) {
+  const admin = store.me.admin;
+  const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Project name', 'aria-label': 'Project name', autocomplete: 'off' });
+  const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }));
+  const list = el('ul', { class: 'project-list' });
+  const screen = el('div', { class: 'screen projects' },
+    el('div', { class: 'projects-inner' },
+      el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
+      admin ? form : null, list));
+  root.replaceChildren(screen);
+
+  async function refresh() {
+    const clear = loaderAfter(list, () => el('li', { class: 'skeleton' }));
+    const projects = await run(store.listProjects());
+    clear();
+    if (!projects) return;
+    list.replaceChildren();
+    if (!projects.length) {
+      list.append(el('li', { class: 'empty', text: admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
+      return;
+    }
+    for (const p of projects) {
+      const s = p.summary;
+      const meta = CARD_TYPES.map(t => plural(s[t.id] || 0, t.label.toLowerCase())).join(' · ');
+      // Health at a glance, read from card deadlines and priorities.
+      const health = el('span', { class: 'project-health' });
+      if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
+      health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
+      const open = el('button', { class: 'project-open', type: 'button', onclick: () => nav.go('p-' + p.id) },
+        el('span', { class: 'project-name', text: p.name }), el('span', { class: 'project-meta', text: meta }), health);
+      const del = el('button', { class: 'btn btn-quiet btn-danger', type: 'button', text: 'Delete', 'aria-label': 'Delete ' + p.name,
+        onclick: async () => {
+          const yes = await confirmDialog({ title: 'Delete this project?', body: `"${p.name}" and all of its cards will be removed. This cannot be undone.`, confirmLabel: 'Delete project' });
+          if (!yes) return;
+          if (!await run(store.deleteProject(p.id))) return;
+          toast('Project deleted');
+          refresh();
+        } });
+      list.append(el('li', { class: 'project-row' }, open, admin ? del : null));
+    }
+  }
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name) { input.focus(); return; }
+    input.value = '';
+    if (!await run(store.createProject(name))) return;
+    toast('Project created');
+    refresh();
+  });
+
+  refresh();
+  return () => {};
+}
+
+return { mountProjects };
+})();
+const __canvas = (() => {
+const { store } = __store;
+const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue } = __schema;
+const { el, toast, cardEditor, reducedMotion, loaderAfter, run } = __ui;
+const { nav } = __nav;
+const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270;
+const SVGNS = 'http://www.w3.org/2000/svg';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function mountCanvas(root, projectId) {
+  let alive = true;
+  const cards = new Map();    // id -> card data (shared)
+  const nodes = new Map();    // id -> element
+  const sizes = new Map();    // id -> {w,h}
+  const lines = new Map();    // "taskId|requirementId" -> <line>
+  const selected = new Set();
+  let view = { camera: null, positions: {} }; // per-user
+  const cam = { x: 0, y: 0, k: 1 };
+  let anim = 0, saveTimer = 0, selectMode = false;
+
+  const title = el('h1', { class: 'topbar-title', text: '' });
+  const readout = el('span', { class: 'zoom-readout' });
+  const selCount = el('span', { class: 'sel-count', hidden: true });
+  const links = document.createElementNS(SVGNS, 'svg');
+  links.setAttribute('class', 'links');
+  const world = el('div', { class: 'world' }, links);
+  const empty = el('div', { class: 'canvas-empty', hidden: true, text: 'This canvas is empty.' });
+  const areaBox = el('div', { class: 'area-box', hidden: true });
+  const viewport = el('div', { class: 'viewport' }, world, empty, areaBox,
+    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit' }));
+  const btn = (text, onclick, cls = '', label) => el('button', { class: 'btn ' + cls, type: 'button', text, onclick, 'aria-label': label || text });
+  const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
+  selectBtn.setAttribute('aria-pressed', 'false');
+  const screen = el('div', { class: 'screen' },
+    el('div', { class: 'topbar' },
+      btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
+      title,
+      store.me.canCreate ? el('div', { class: 'topbar-group' },
+        btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
+        btn('Add task', () => commands.add('task'))) : null,
+      el('div', { class: 'topbar-group' }, selectBtn, selCount),
+      el('div', { class: 'topbar-group' },
+        el('span', { class: 'topbar-label', text: 'Group by' }),
+        btn('Status', () => commands.group('status'), '', 'Group by status'),
+        btn('Type', () => commands.group('type'), '', 'Group by type'),
+        btn('Tidy', () => commands.tidy(), '', 'Tidy cards under their requirements')),
+      el('div', { class: 'topbar-group' },
+        btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
+        btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
+        btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards'))),
+    viewport);
+  root.replaceChildren(screen);
+
+  /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
+  function applyCamera() {
+    world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})`;
+    readout.textContent = Math.round(cam.k * 100) + '%';
+  }
+  function stopAnim() { cancelAnimationFrame(anim); anim = 0; }
+  // Eases the camera and/or card positions toward targets together.
+  function animate({ camera, positions }, duration) {
+    stopAnim();
+    const ids = positions ? Object.keys(positions) : [];
+    const finish = () => {
+      for (const id of ids) { view.positions[id] = positions[id]; placeCard(id); }
+      if (camera) Object.assign(cam, camera);
+      applyCamera(); positionLinks(); queueSave();
+    };
+    if (reducedMotion()) return finish();
+    const camFrom = { ...cam }, posFrom = {}, start = performance.now();
+    for (const id of ids) posFrom[id] = { ...view.positions[id] };
+    const lerp = (a, b, e) => a + (b - a) * e;
+    const step = now => {
+      if (!alive) return;
+      const t = Math.min(1, (now - start) / duration), e = easeInOut(t);
+      if (t >= 1) { anim = 0; return finish(); }
+      for (const id of ids) {
+        view.positions[id] = { x: lerp(posFrom[id].x, positions[id].x, e), y: lerp(posFrom[id].y, positions[id].y, e) };
+        placeCard(id);
+      }
+      if (camera) { cam.x = lerp(camFrom.x, camera.x, e); cam.y = lerp(camFrom.y, camera.y, e); cam.k = lerp(camFrom.k, camera.k, e); applyCamera(); }
+      if (ids.length) positionLinks();
+      anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  }
+  const flyTo = target => animate({ camera: target }, 700);
+  function fitView(positions = view.positions) {
+    const r = viewport.getBoundingClientRect();
+    if (!nodes.size) return { x: r.width / 2, y: r.height / 2, k: 1 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const id of nodes.keys()) {
+      const p = positions[id], s = sizes.get(id);
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x + s.w); y1 = Math.max(y1, p.y + s.h);
+    }
+    const pad = 64, w = x1 - x0, h = y1 - y0;
+    const k = clamp(Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / h), MIN_K, 1.25);
+    return { k, x: r.width / 2 - (x0 + w / 2) * k, y: r.height / 2 - (y0 + h / 2) * k };
+  }
+  function zoomAt(clientX, clientY, k) {
+    const r = viewport.getBoundingClientRect();
+    const px = clientX - r.left, py = clientY - r.top;
+    k = clamp(k, MIN_K, MAX_K);
+    const wx = (px - cam.x) / cam.k, wy = (py - cam.y) / cam.k;
+    cam.x = px - wx * k; cam.y = py - wy * k; cam.k = k;
+    applyCamera(); queueSave();
+  }
+  function zoomBy(factor) {
+    const r = viewport.getBoundingClientRect();
+    const k = clamp(cam.k * factor, MIN_K, MAX_K);
+    const cx = r.width / 2, cy = r.height / 2;
+    const wx = (cx - cam.x) / cam.k, wy = (cy - cam.y) / cam.k;
+    flyTo({ k, x: cx - wx * k, y: cy - wy * k });
+  }
+  function queueSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { view.camera = { ...cam }; store.saveView(projectId, view).catch(() => {}); }, store.viewSaveDelay);
+  }
+
+  /* ---------- cards and links ---------- */
+  function renderCard(card) {
+    let node = nodes.get(card.id);
+    if (!node) {
+      node = el('div', { class: 'card', 'data-id': card.id });
+      nodes.set(card.id, node);
+      world.append(node);
+    }
+    node.dataset.type = card.type;
+    node.dataset.status = card.status;
+    const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
+    if (card.assignee) meta.append(el('b', { text: card.assignee }));
+    if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
+    if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
+    node.replaceChildren(el('div', { class: 'card-body' },
+      el('div', { class: 'card-top' },
+        el('span', { class: 'card-type', text: labelOf(CARD_TYPES, card.type) }),
+        el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
+      el('div', { class: 'card-title', text: card.title }), meta));
+    placeCard(card.id);
+    sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
+    return node;
+  }
+  function placeCard(id) {
+    const p = view.positions[id];
+    nodes.get(id).style.transform = `translate(${p.x}px, ${p.y}px)`;
+  }
+  function syncLinks() {
+    const want = new Set();
+    for (const c of cards.values()) {
+      if (c.type !== 'task') continue;
+      for (const r of c.requirements || []) if (cards.has(r)) want.add(c.id + '|' + r);
+    }
+    for (const [key, line] of lines) if (!want.has(key)) { line.remove(); lines.delete(key); }
+    for (const key of want) if (!lines.has(key)) { const line = document.createElementNS(SVGNS, 'line'); links.append(line); lines.set(key, line); }
+    positionLinks();
+  }
+  function positionLinks() {
+    for (const [key, line] of lines) {
+      const [a, b] = key.split('|');
+      const pa = view.positions[a], pb = view.positions[b], sa = sizes.get(a), sb = sizes.get(b);
+      line.setAttribute('x1', pa.x + sa.w / 2); line.setAttribute('y1', pa.y + sa.h / 2);
+      line.setAttribute('x2', pb.x + sb.w / 2); line.setAttribute('y2', pb.y + sb.h / 2);
+    }
+  }
+  const requirements = () => [...cards.values()].filter(c => c.type === 'requirement');
+  function freeSpot() {
+    const r = viewport.getBoundingClientRect();
+    const n = nodes.size % 8;
+    return { x: (r.width / 2 - cam.x) / cam.k - 120 + n * 24, y: (r.height / 2 - cam.y) / cam.k - 60 + n * 24 };
+  }
+  function removeCard(id) {
+    cards.delete(id); nodes.get(id)?.remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id]; selected.delete(id);
+  }
+  // Brings the canvas in line with the shared card list. Cards this user has not
+  // placed yet (for example, ones a teammate just added) land in a row beneath the rest.
+  function applyCards(list) {
+    let x0 = 0, y1 = -40, slot = 0;
+    if (nodes.size) {
+      x0 = Infinity; y1 = -Infinity;
+      for (const id of nodes.keys()) { x0 = Math.min(x0, view.positions[id].x); y1 = Math.max(y1, view.positions[id].y + sizes.get(id).h); }
+    }
+    const seen = new Set();
+    for (const card of list) {
+      seen.add(card.id);
+      const prev = cards.get(card.id);
+      cards.set(card.id, card);
+      if (!view.positions[card.id]) { view.positions[card.id] = { x: x0 + (slot % 4) * 300, y: y1 + 40 + Math.floor(slot / 4) * 190 }; slot++; }
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
+    }
+    for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
+    syncLinks(); refreshSelection();
+    empty.hidden = nodes.size > 0;
+  }
+  async function editCard(id) {
+    const card = cards.get(id);
+    if (!card) return;
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate });
+    if (!result || !alive) return;
+    if (result.action === 'delete') {
+      if (!await run(store.deleteCard(projectId, id)) || !alive) return;
+      removeCard(id);
+      for (const c of cards.values()) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
+      syncLinks(); refreshSelection();
+      empty.hidden = nodes.size > 0;
+      toast('Card deleted');
+      return;
+    }
+    const saved = await run(store.saveCard(projectId, result.card));
+    if (!saved || !alive) return;
+    cards.set(id, saved);
+    renderCard(saved); syncLinks();
+    toast('Card saved');
+  }
+
+  /* ---------- selection ---------- */
+  function refreshSelection() {
+    for (const [id, node] of nodes) node.classList.toggle('selected', selected.has(id));
+    selCount.hidden = selected.size === 0;
+    selCount.textContent = selected.size + ' selected';
+  }
+  function setSelectMode(on) {
+    selectMode = on;
+    selectBtn.setAttribute('aria-pressed', String(on));
+    viewport.classList.toggle('selecting', on);
+  }
+
+  /* ---------- command layer: every button calls one of these ---------- */
+  function applyLayout(targets, message) {
+    animate({ positions: targets, camera: fitView({ ...view.positions, ...targets }) }, 600);
+    toast(message);
+  }
+  const byY = (a, b) => view.positions[a.id].y - view.positions[b.id].y;
+  const byX = (a, b) => view.positions[a.id].x - view.positions[b.id].x;
+  function stack(columns) {
+    const targets = {}; let x = 0;
+    for (const column of columns) {
+      if (!column.length) continue;
+      let y = 0;
+      for (const c of column) { targets[c.id] = { x, y }; y += sizes.get(c.id).h + ROW_GAP; }
+      x += COL_W + COL_GAP;
+    }
+    return targets;
+  }
+  const commands = {
+    async add(type) {
+      const reqs = requirements();
+      const draft = {};
+      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      draft.type = type;
+      if (type === 'task') draft.requirements = reqs.filter(r => selected.has(r.id)).map(r => r.id);
+      const result = await cardEditor(draft, true, { requirements: reqs });
+      if (!result || !alive) return;
+      const saved = await run(store.saveCard(projectId, result.card));
+      if (!saved || !alive) return;
+      cards.set(saved.id, saved);
+      view.positions[saved.id] = freeSpot();
+      const node = renderCard(saved);
+      node.classList.add('entering');
+      node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
+      syncLinks();
+      empty.hidden = true;
+      queueSave();
+      toast(labelOf(CARD_TYPES, saved.type) + ' added');
+    },
+    // One column per value of a select field, in the field's own order.
+    group(fieldId) {
+      if (!cards.size) return;
+      const field = FIELDS.find(f => f.id === fieldId);
+      const all = [...cards.values()];
+      applyLayout(stack(field.options.map(o => all.filter(c => c[fieldId] === o.id).sort(byY))), 'Grouped by ' + field.label.toLowerCase());
+    },
+    // One column per requirement, with its tasks stacked beneath. A task linked to
+    // several requirements sits under the first; floaters get a final column of their own.
+    tidy() {
+      if (!cards.size) return;
+      const reqs = requirements().sort(byX), placed = new Set();
+      const columns = reqs.map(r => {
+        const tasks = [...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id) && (c.requirements || []).includes(r.id)).sort(byY);
+        tasks.forEach(t => placed.add(t.id));
+        return [r, ...tasks];
+      });
+      columns.push([...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id)).sort(byY));
+      applyLayout(stack(columns), 'Tidied under requirements');
+    },
+    select(ids, add = false) {
+      if (!add) selected.clear();
+      for (const id of ids) selected.add(id);
+      refreshSelection();
+    },
+  };
+
+  /* ---------- gestures ---------- */
+  const pointers = new Map();
+  let gesture = null, lastTap = { id: null, time: 0 };
+  function startPinch() {
+    const [a, b] = [...pointers.values()];
+    return { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: cam.k };
+  }
+  function endDrag(g) {
+    if (g && g.kind === 'card' && g.origins) for (const id of Object.keys(g.origins)) nodes.get(id)?.classList.remove('dragging');
+    areaBox.hidden = true;
+    viewport.classList.remove('panning');
+  }
+  viewport.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    viewport.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stopAnim();
+    if (pointers.size === 2) { endDrag(gesture); gesture = startPinch(); return; }
+    const base = { sx: e.clientX, sy: e.clientY, moved: false, shift: e.shiftKey };
+    const cardEl = e.target.closest('.card');
+    if (cardEl) gesture = { ...base, kind: 'card', id: cardEl.dataset.id, origins: null };
+    else if (selectMode) gesture = { ...base, kind: 'area' };
+    else { gesture = { ...base, kind: 'pan', ox: cam.x, oy: cam.y }; viewport.classList.add('panning'); }
+  });
+  viewport.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId) || !gesture) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture;
+    if (g.kind === 'pinch') {
+      if (pointers.size < 2) return;
+      const [a, b] = [...pointers.values()];
+      zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, g.k * Math.hypot(a.x - b.x, a.y - b.y) / g.dist);
+      return;
+    }
+    const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return;
+    if (g.kind === 'pan') {
+      g.moved = true;
+      cam.x = g.ox + dx; cam.y = g.oy + dy;
+      applyCamera();
+    } else if (g.kind === 'card') {
+      if (!g.moved) {
+        g.moved = true;
+        if (!selected.has(g.id)) commands.select([g.id], g.shift);
+        g.origins = {};
+        for (const id of selected) { g.origins[id] = { ...view.positions[id] }; nodes.get(id).classList.add('dragging'); }
+      }
+      for (const id of Object.keys(g.origins)) {
+        view.positions[id] = { x: g.origins[id].x + dx / cam.k, y: g.origins[id].y + dy / cam.k };
+        placeCard(id);
+      }
+      positionLinks();
+    } else if (g.kind === 'area') {
+      g.moved = true;
+      const r = viewport.getBoundingClientRect();
+      const x = Math.min(g.sx, e.clientX) - r.left, y = Math.min(g.sy, e.clientY) - r.top;
+      areaBox.style.transform = `translate(${x}px, ${y}px) scale(${Math.abs(dx) / 100}, ${Math.abs(dy) / 100})`;
+      areaBox.hidden = false;
+    }
+  });
+  const endPointer = e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    const g = gesture;
+    if (!g) return;
+    if (g.kind === 'pinch') {
+      const rest = [...pointers.values()][0];
+      gesture = rest ? { kind: 'pan', sx: rest.x, sy: rest.y, ox: cam.x, oy: cam.y, moved: true } : null;
+      return;
+    }
+    gesture = null;
+    endDrag(g);
+    const up = e.type === 'pointerup';
+    if (g.kind === 'card') {
+      if (g.moved) { lastTap = { id: null, time: 0 }; queueSave(); return; }
+      if (!up) return;
+      const now = performance.now();
+      if (lastTap.id === g.id && now - lastTap.time < 400) { lastTap = { id: null, time: 0 }; editCard(g.id); return; }
+      lastTap = { id: g.id, time: now };
+      if (g.shift) { selected.has(g.id) ? selected.delete(g.id) : selected.add(g.id); refreshSelection(); }
+      else commands.select([g.id]);
+    } else if (g.kind === 'area') {
+      if (!g.moved) { if (up) commands.select([]); return; }
+      const r = viewport.getBoundingClientRect();
+      const toWorld = (cx, cy) => ({ x: (cx - r.left - cam.x) / cam.k, y: (cy - r.top - cam.y) / cam.k });
+      const a = toWorld(Math.min(g.sx, e.clientX), Math.min(g.sy, e.clientY));
+      const b = toWorld(Math.max(g.sx, e.clientX), Math.max(g.sy, e.clientY));
+      const hit = [...nodes.keys()].filter(id => {
+        const p = view.positions[id], s = sizes.get(id);
+        return p.x < b.x && p.x + s.w > a.x && p.y < b.y && p.y + s.h > a.y;
+      });
+      commands.select(hit, g.shift);
+    } else if (g.moved) queueSave();
+    else if (up) commands.select([]);
+  };
+  viewport.addEventListener('pointerup', endPointer);
+  viewport.addEventListener('pointercancel', endPointer);
+  viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    stopAnim();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, cam.k * Math.exp(-e.deltaY * 0.01));
+    else { cam.x -= e.deltaX; cam.y -= e.deltaY; applyCamera(); queueSave(); }
+  }, { passive: false });
+  const onKey = e => {
+    if (e.key !== 'Escape' || document.querySelector('.backdrop')) return;
+    if (selected.size) commands.select([]); else if (selectMode) setSelectMode(false);
+  };
+  document.addEventListener('keydown', onKey);
+
+  /* ---------- load ---------- */
+  (async () => {
+    const clear = loaderAfter(viewport, () => el('div', { class: 'canvas-empty', text: 'Loading canvas…' }));
+    const data = await run(store.loadProject(projectId));
+    clear();
+    if (!alive) return;
+    if (!data) { nav.go('projects'); return; }
+    title.textContent = data.project.name;
+    view = data.view;
+    for (const id of Object.keys(view.positions)) if (!data.cards.some(c => c.id === id)) delete view.positions[id];
+    applyCards(data.cards);
+    Object.assign(cam, view.camera || fitView());
+    applyCamera();
+    // Card heights shift once web fonts arrive; re-measure so links stay centred.
+    document.fonts?.ready.then(() => {
+      if (!alive) return;
+      for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
+      positionLinks();
+    });
+  })();
+
+  // The shared backend has no live push, so pick up teammates' changes periodically.
+  const poll = store.remote ? setInterval(async () => {
+    if (document.hidden || gesture || anim || document.querySelector('.backdrop')) return;
+    try {
+      const data = await store.loadProject(projectId);
+      if (alive && data && !gesture && !document.querySelector('.backdrop')) applyCards(data.cards);
+    } catch {}
+  }, 30000) : 0;
+
+  return () => {
+    alive = false; stopAnim(); clearInterval(poll);
+    document.removeEventListener('keydown', onKey);
+    clearTimeout(saveTimer);
+    if (cards.size || view.camera) { view.camera = { ...cam }; store.saveView(projectId, view).catch(() => {}); }
+  };
+}
+
+return { mountCanvas };
+})();
+const __main = (() => {
+const { store } = __store;
+const { nav } = __nav;
+const { el, loaderAfter } = __ui;
+const { mountProjects } = __projects;
+const { mountCanvas } = __canvas;
+// Lets :active pressed states work in iOS Safari.
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+const app = document.getElementById('app');
+let unmount = null;
+
+function route() {
+  if (unmount) unmount();
+  const r = nav.route;
+  unmount = r.startsWith('p-') ? mountCanvas(app, r.slice(2)) : mountProjects(app);
+}
+
+const clear = loaderAfter(app, () => el('div', { class: 'canvas-empty', text: 'Loading Project Tree…' }));
+store.init().then(() => {
+  clear();
+  nav.onChange(route);
+  route();
+}, e => {
+  clear();
+  app.replaceChildren(el('div', { class: 'canvas-empty', text: 'Project Tree could not load. ' + ((e && e.message) || '') }));
+});
+
+return {  };
+})();
+})();
+</script>
+</body>
+</html>

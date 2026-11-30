@@ -18,13 +18,29 @@ export const PRIORITIES = [
 export const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
   { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
-  // Tasks must link to at least one requirement; a task may link to several.
+  // A task may link to one or more requirements, or to none (a floater).
   { id: 'requirements', label: 'Linked requirements', kind: 'links', onlyFor: 'task', wide: true },
   { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
   { id: 'assignee', label: 'Assignee', kind: 'text' },
   { id: 'due', label: 'Due date', kind: 'date' },
   { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, default: 'medium' },
 ];
+const pad = n => String(n).padStart(2, '0');
+export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+export const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
+// Health of a set of cards, read from their deadlines and priorities.
+export function summarise(cards) {
+  const today = todayISO();
+  const s = { requirement: 0, task: 0, overdue: 0, highOpen: 0, nextDue: '' };
+  for (const c of cards) {
+    s[c.type] = (s[c.type] || 0) + 1;
+    if (c.status === 'done') continue;
+    if (isOverdue(c, today)) s.overdue++;
+    if (c.priority === 'high') s.highOpen++;
+    if (c.due && c.due >= today && (!s.nextDue || c.due < s.nextDue)) s.nextDue = c.due;
+  }
+  return s;
+}
 export const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label || '';
 export function formatDate(iso) {
   if (!iso) return '';
