@@ -90,6 +90,7 @@ button, input, select { font: inherit; color: inherit; }
   transition: transform 120ms ease-out, border-color 200ms ease-out;
 }
 .project-open:hover { border-color: var(--accent); }
+.project-open.no-tasks, .project-open.no-tasks:hover { border-color: var(--danger); outline: 1px solid var(--danger); }
 .project-open:active { transform: scale(.985); }
 .project-name { font: 500 19px/1.25 var(--font-display); overflow-wrap: anywhere; }
 .project-meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -727,7 +728,8 @@ function mountProjects(root) {
     const health = el('span', { class: 'project-health' });
     if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
     health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
-    const open = el('button', { class: 'project-open', type: 'button', onclick: () => nav.go('p-' + p.id) },
+    // A project with no tasks yet is outlined in red so it stands out as unplanned.
+    const open = el('button', { class: 'project-open' + (!p.archived && !(s.task > 0) ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name', text: p.name }),
       p.notionId ? el('span', { class: 'project-id', text: p.notionId }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
