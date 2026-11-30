@@ -27,7 +27,7 @@ function doGet() {
 // "index" file is used. Fetched pages are kept for five minutes.
 function page_() {
   try {
-    const url = PropertiesService.getScriptProperties().getProperty('UI_URL');
+    const url = String(PropertiesService.getScriptProperties().getProperty('UI_URL') || '').trim();
     if (url) {
       const cache = CacheService.getScriptCache();
       const hit = cache.get('ui');
@@ -41,6 +41,22 @@ function page_() {
     }
   } catch (e) {}
   return HtmlService.createHtmlOutputFromFile('index').getContent();
+}
+
+// Run this from the editor (choose checkPageUpdate, then Run) to see whether the
+// self-updating page is working. The answer appears in the Execution log.
+function checkPageUpdate() {
+  const url = String(PropertiesService.getScriptProperties().getProperty('UI_URL') || '').trim();
+  if (!url) { Logger.log('UI_URL is not set, so the pasted "index" file is being used.'); return; }
+  CacheService.getScriptCache().remove('ui');
+  try {
+    const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    const html = res.getContentText();
+    Logger.log('Fetched ' + url + ' -> HTTP ' + res.getResponseCode() + ', ' + html.length + ' characters. ' +
+      (res.getResponseCode() === 200 && html.indexOf('id="app"') > 0 ? 'OK: the web app will serve this page.' : 'NOT usable: the pasted "index" file is being used instead.'));
+  } catch (e) {
+    Logger.log('Could not fetch the page: ' + e.message);
+  }
 }
 
 /* ---------- sheet helpers ---------- */

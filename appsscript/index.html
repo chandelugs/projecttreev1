@@ -534,10 +534,19 @@ const remote = typeof google !== 'undefined' && !!(google.script && google.scrip
 
 /* ---------- remote: Apps Script ---------- */
 const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-const call = (fn, ...args) => new Promise((resolve, reject) =>
+// Refreshing or closing the page cuts off any request in flight; that is not an error worth showing.
+let leaving = false;
+if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView']; // safe to repeat
+const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
-    .withFailureHandler(e => reject(new Error(String((e && e.message) || e).replace(/^Error:\s*/, ''))))[fn](...args));
+    .withFailureHandler(e => { if (!leaving) reject(new Error(String((e && e.message) || e).replace(/^Error:\s*/, ''))); })[fn](...args));
+// A dropped connection ("NetworkError ... HTTP 0") is retried once before it is reported.
+const call = (fn, ...args) => callOnce(fn, args).catch(e => {
+  if (!RETRY.includes(fn) || !/NetworkError|HTTP 0/i.test(e.message)) throw e;
+  return new Promise(r => setTimeout(r, 800)).then(() => callOnce(fn, args));
+});
 let bootCache = null;
 // Last answers from the server, so screens can draw at once and refresh behind.
 const cache = { projects: null, loads: {} };
