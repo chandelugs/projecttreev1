@@ -4,6 +4,7 @@ import { ASSIGNEES, slug } from './schema.js';
 import { el, loaderAfter } from './ui.js';
 import { mountProjects } from './projects.js';
 import { mountCanvas } from './canvas.js';
+import { mountCompleted } from './completed.js';
 
 // Lets :active pressed states work in iOS Safari.
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -16,6 +17,7 @@ function route() {
   const r = nav.route;
   const person = r.startsWith('a-') && ASSIGNEES.find(a => slug(a.id) === r.slice(2));
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });
+  else if (r === 'completed' && store.me.admin) unmount = mountCompleted(app);
   else unmount = r.startsWith('p-') ? mountCanvas(app, { kind: 'project', id: r.slice(2) }) : mountProjects(app);
 }
 

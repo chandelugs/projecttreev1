@@ -130,6 +130,7 @@ button, input, select { font: inherit; color: inherit; }
 .card-title { font-weight: 600; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .card[data-type="requirement"] .card-title { font: 500 18px/1.25 var(--font-display); }
 .card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); align-items: center; font-variant-numeric: tabular-nums; }
+.card-notes { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 7px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card-meta b { font-weight: 500; color: var(--ink); }
 .pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--ink); }
 .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
@@ -187,6 +188,17 @@ select.btn { padding-right: 8px; }
 .archive-toggle { align-self: flex-start; color: var(--muted); font-size: 13px; min-height: 36px; }
 .archived .project-open { background: transparent; border-style: dashed; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
+.report { overflow-y: auto; padding-block: 24px 40px; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
+.report-inner { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.report h1 { font: 700 28px/1.15 var(--font-display); margin: 0; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.report table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.report th, .report td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.report tr:last-child td { border-bottom: 0; }
+.report th { padding: 4px 6px; }
+.report th button { width: 100%; justify-content: flex-start; min-height: 36px; padding: 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.report th[aria-sort] button { color: var(--ink); }
+.report td.wrap { min-width: 220px; overflow-wrap: anywhere; }
 .people { display: flex; flex-wrap: wrap; gap: 8px; }
 .prio-high { color: var(--ink); font-weight: 600; }
 .project-health { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -243,6 +255,7 @@ const FIELDS = [
   { id: 'assignee', label: 'Assignee', kind: 'select', options: ASSIGNEES, optional: 'Unassigned' },
   { id: 'due', label: 'Due date', kind: 'date' },
   { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
+  { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -276,6 +289,16 @@ function summarise(cards) {
   }
   return s;
 }
+// "25/12/2026" -> "2026-12-25". Returns '' for empty input and null for anything that is not a real date.
+function parseDate(text) {
+  text = String(text || '').trim();
+  if (!text) return '';
+  const m = text.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (!m) return null;
+  const d = +m[1], mo = +m[2], y = +m[3], date = new Date(y, mo - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
+  return `${y}-${pad(mo)}-${pad(d)}`;
+}
 const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label || '';
 function formatDate(iso) {
   if (!iso) return '';
@@ -283,7 +306,7 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_FIELDS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_FIELDS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, labelOf, formatDate };
 })();
 const __nav = (() => {
 // Screen routing. On a normal site the route lives in the URL hash so a reload
@@ -301,7 +324,7 @@ const nav = {
 return { nav };
 })();
 const __ui = (() => {
-const { FIELDS, PROJECT_FIELDS } = __schema;
+const { FIELDS, PROJECT_FIELDS, formatDate, parseDate } = __schema;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function el(tag, props = {}, ...children) {
@@ -447,10 +470,15 @@ function cardEditor(card, isNew, ctx = {}) {
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
           // Keep a value that is no longer in the list rather than silently dropping it.
           if (card[f.id] && !f.options.some(o => o.id === card[f.id])) input.append(el('option', { value: card[f.id], text: card[f.id] }));
+        } else if (f.kind === 'textarea') {
+          input = el('textarea', { id, rows: '3' });
+        } else if (f.kind === 'date') {
+          // A plain text box, so the format is DD/MM/YYYY on every device.
+          input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
         } else {
-          input = el('input', { id, type: f.kind === 'date' ? 'date' : 'text', required: !!f.required, autocomplete: 'off' });
+          input = el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
         }
-        input.value = card[f.id] ?? f.default ?? '';
+        input.value = f.kind === 'date' ? formatDate(card[f.id]) : card[f.id] ?? f.default ?? '';
         inputs[f.id] = input;
         wrap.append(el('label', { for: id, text: f.label }), input);
       }
@@ -471,6 +499,11 @@ function cardEditor(card, isNew, ctx = {}) {
       const next = { ...card };
       for (const f of fields) {
         if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
+        else if (f.kind === 'date') {
+          const iso = parseDate(inputs[f.id].value);
+          if (iso === null) { fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); inputs[f.id].focus(); return; }
+          next[f.id] = iso;
+        }
         else next[f.id] = inputs[f.id].value.trim();
       }
       if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }
@@ -493,7 +526,7 @@ const __store = (() => {
 //  - remote: the team's Google Sheet, reached through Apps Script (appsscript/Code.gs)
 //  - local:  this browser's storage, used for previews and development
 // Shared data (projects, cards) and per-user data (views) are kept apart on purpose.
-const { summarise } = __schema;
+const { summarise, todayISO } = __schema;
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
 
 /* ---------- remote: Apps Script ---------- */
@@ -532,11 +565,12 @@ const remoteStore = {
     return call('saveCard', pid, rest);
   },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
+  async completedTasks() { return call('completedTasks'); },
   async saveView(key, view) { if (cache.loads[key]) cache.loads[key].view = JSON.parse(JSON.stringify(view)); return call('saveView', key, view); },
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v5';
+const KEY = 'projecttree.v6';
 let db = null;
 const uid = newId;
 function load() {
@@ -546,7 +580,7 @@ function load() {
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
 function seed() {
   const pid = 'example';
-  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements });
+  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements, notes: id === 't4' ? 'Thread tension uneven on first sample. Waiting on a second hide before restitching.' : '', completedAt: status === 'done' ? '2026-11-19' : '' });
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
@@ -602,8 +636,11 @@ const localStore = {
   },
   async saveCard(pid, { projectName, ...card }) {
     const list = db.cards[pid] || (db.cards[pid] = []);
-    if (!card.id) { card = { ...card, id: uid() }; list.push(card); }
-    else { const i = list.findIndex(c => c.id === card.id); if (i >= 0) list[i] = { ...card }; else list.push({ ...card }); }
+    if (!card.id) card = { ...card, id: uid() };
+    const i = list.findIndex(c => c.id === card.id), before = list[i];
+    // Record the day a card first reaches Done; clear it if the card is reopened.
+    card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
+    if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
     persist();
     return { ...card };
   },
@@ -613,6 +650,13 @@ const localStore = {
     const v = db.views[pid]; if (v) delete v.positions[id];
     persist();
     return true;
+  },
+  async completedTasks() {
+    const out = [];
+    for (const p of db.projects) for (const c of db.cards[p.id] || []) {
+      if (c.type === 'task' && c.status === 'done') out.push({ id: c.id, title: c.title, assignee: c.assignee || '', projectName: p.name, completedAt: c.completedAt || '', approx: !c.completedAt });
+    }
+    return out;
   },
   async saveView(pid, view) { db.views[pid] = JSON.parse(JSON.stringify(view)); persist(); return true; },
 };
@@ -644,7 +688,9 @@ function mountProjects(root) {
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, list, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
-        el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) }))))));
+        el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
+      admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
+        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }))) : null));
   root.replaceChildren(screen);
   let current = [];
 
@@ -877,7 +923,8 @@ function mountCanvas(root, source) {
       el('div', { class: 'card-top' },
         el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
-      el('div', { class: 'card-title', text: card.title }), meta));
+      el('div', { class: 'card-title', text: card.title }), meta,
+      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null));
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -1231,6 +1278,60 @@ function mountCanvas(root, source) {
 
 return { mountCanvas };
 })();
+const __completed = (() => {
+// Admin-only report: which task was completed on which date. Click a column heading to sort.
+const { store } = __store;
+const { formatDate } = __schema;
+const { el, loaderAfter, run } = __ui;
+const { nav } = __nav;
+const COLUMNS = [
+  { id: 'completedAt', label: 'Completed' },
+  { id: 'title', label: 'Task' },
+  { id: 'assignee', label: 'Assignee' },
+  { id: 'projectName', label: 'Project' },
+];
+
+function mountCompleted(root) {
+  let alive = true, rows = [], sort = { id: 'completedAt', dir: -1 };
+  const head = el('tr', {}), body = el('tbody', {});
+  const note = el('p', { class: 'lede', text: '' });
+  const screen = el('div', { class: 'screen report' },
+    el('div', { class: 'report-inner' },
+      el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
+      el('h1', { text: 'Completed tasks' }), note,
+      el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), body))));
+  root.replaceChildren(screen);
+
+  function render() {
+    head.replaceChildren(...COLUMNS.map(c => {
+      const active = sort.id === c.id;
+      const th = el('th', { scope: 'col' }, el('button', { class: 'btn btn-quiet', type: 'button', text: c.label + (active ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''),
+        onclick: () => { sort = { id: c.id, dir: active ? -sort.dir : (c.id === 'completedAt' ? -1 : 1) }; render(); } }));
+      if (active) th.setAttribute('aria-sort', sort.dir > 0 ? 'ascending' : 'descending');
+      return th;
+    }));
+    // Ties fall back to newest completion first, so sorting by assignee reads as a history per person.
+    const sorted = [...rows].sort((a, b) => sort.dir * String(a[sort.id]).localeCompare(String(b[sort.id])) || b.completedAt.localeCompare(a.completedAt));
+    body.replaceChildren(...sorted.map(r => el('tr', {},
+      el('td', { text: (r.completedAt ? formatDate(r.completedAt) : 'Not recorded') + (r.approx && r.completedAt ? ' *' : '') }),
+      el('td', { class: 'wrap', text: r.title }), el('td', { text: r.assignee || 'Unassigned' }), el('td', { class: 'wrap', text: r.projectName }))));
+    if (!rows.length) body.append(el('tr', {}, el('td', { colspan: String(COLUMNS.length), text: 'No tasks have been marked Done yet.' })));
+    note.textContent = `${rows.length} task${rows.length === 1 ? '' : 's'} marked Done.` + (rows.some(r => r.approx && r.completedAt) ? ' * Finished before completion dates were recorded; the date shown is the last edit.' : '');
+  }
+
+  (async () => {
+    const clear = loaderAfter(body, () => el('tr', {}, el('td', { colspan: String(COLUMNS.length), text: 'Loading…' })));
+    const data = await run(store.completedTasks());
+    clear();
+    if (!alive || !data) return;
+    rows = data;
+    render();
+  })();
+  return () => { alive = false; };
+}
+
+return { mountCompleted };
+})();
 const __main = (() => {
 const { store } = __store;
 const { nav } = __nav;
@@ -1238,6 +1339,7 @@ const { ASSIGNEES, slug } = __schema;
 const { el, loaderAfter } = __ui;
 const { mountProjects } = __projects;
 const { mountCanvas } = __canvas;
+const { mountCompleted } = __completed;
 // Lets :active pressed states work in iOS Safari.
 document.addEventListener('touchstart', () => {}, { passive: true });
 
@@ -1249,6 +1351,7 @@ function route() {
   const r = nav.route;
   const person = r.startsWith('a-') && ASSIGNEES.find(a => slug(a.id) === r.slice(2));
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });
+  else if (r === 'completed' && store.me.admin) unmount = mountCompleted(app);
   else unmount = r.startsWith('p-') ? mountCanvas(app, { kind: 'project', id: r.slice(2) }) : mountProjects(app);
 }
 

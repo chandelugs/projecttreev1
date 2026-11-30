@@ -1,4 +1,4 @@
-import { FIELDS, PROJECT_FIELDS } from './schema.js';
+import { FIELDS, PROJECT_FIELDS, formatDate, parseDate } from './schema.js';
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -145,10 +145,15 @@ export function cardEditor(card, isNew, ctx = {}) {
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
           // Keep a value that is no longer in the list rather than silently dropping it.
           if (card[f.id] && !f.options.some(o => o.id === card[f.id])) input.append(el('option', { value: card[f.id], text: card[f.id] }));
+        } else if (f.kind === 'textarea') {
+          input = el('textarea', { id, rows: '3' });
+        } else if (f.kind === 'date') {
+          // A plain text box, so the format is DD/MM/YYYY on every device.
+          input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
         } else {
-          input = el('input', { id, type: f.kind === 'date' ? 'date' : 'text', required: !!f.required, autocomplete: 'off' });
+          input = el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
         }
-        input.value = card[f.id] ?? f.default ?? '';
+        input.value = f.kind === 'date' ? formatDate(card[f.id]) : card[f.id] ?? f.default ?? '';
         inputs[f.id] = input;
         wrap.append(el('label', { for: id, text: f.label }), input);
       }
@@ -169,6 +174,11 @@ export function cardEditor(card, isNew, ctx = {}) {
       const next = { ...card };
       for (const f of fields) {
         if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
+        else if (f.kind === 'date') {
+          const iso = parseDate(inputs[f.id].value);
+          if (iso === null) { fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); inputs[f.id].focus(); return; }
+          next[f.id] = iso;
+        }
         else next[f.id] = inputs[f.id].value.trim();
       }
       if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }

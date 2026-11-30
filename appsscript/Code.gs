@@ -9,7 +9,7 @@
  */
 const TABS = {
   Projects: ['id', 'name', 'description', 'archived', 'createdAt', 'createdBy'],
-  Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'updatedAt', 'updatedBy'],
+  Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'notes', 'completedAt', 'updatedAt', 'updatedBy'],
   Views: ['email', 'projectId', 'view', 'updatedAt'],
   People: ['email', 'canCreate', 'admin', 'firstSeen'],
 };
@@ -227,6 +227,8 @@ function saveCard(pid, card) {
     row.type = existing ? existing.type : card.type;
     row.projectId = pid;
     row.requirements = (card.type === 'task' && card.requirements ? card.requirements : []).join(',');
+    // Record the day a card first reaches Done; clear it if the card is reopened.
+    row.completedAt = row.status === 'done' ? ((existing && existing.status === 'done' && existing.completedAt) || today_()) : '';
     row.updatedAt = new Date();
     row.updatedBy = me.email;
     if (existing) row._row = existing._row;
@@ -235,6 +237,20 @@ function saveCard(pid, card) {
     out.updatedAt = cell_(row.updatedAt);
     return out;
   });
+}
+
+// Admin-only report: every finished task and the day it was marked Done.
+// Tasks finished before completion dates were recorded fall back to their last edit.
+function completedTasks() {
+  need_(me_().admin, 'Only an admin can see completed tasks.');
+  const names = {};
+  table_('Projects').rows.forEach(function (p) { names[p.id] = p.name; });
+  return table_('Cards').rows
+    .filter(function (r) { return r.type === 'task' && r.status === 'done' && names[r.projectId]; })
+    .map(function (r) {
+      return { id: r.id, title: r.title, assignee: r.assignee || '', projectName: names[r.projectId],
+        completedAt: r.completedAt || r.updatedAt || '', approx: !r.completedAt };
+    });
 }
 
 function deleteCard(pid, id) {

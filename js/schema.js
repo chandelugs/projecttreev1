@@ -32,6 +32,7 @@ export const FIELDS = [
   { id: 'assignee', label: 'Assignee', kind: 'select', options: ASSIGNEES, optional: 'Unassigned' },
   { id: 'due', label: 'Due date', kind: 'date' },
   { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
+  { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -64,6 +65,16 @@ export function summarise(cards) {
     if (c.due && c.due >= today && (!s.nextDue || c.due < s.nextDue)) s.nextDue = c.due;
   }
   return s;
+}
+// "25/12/2026" -> "2026-12-25". Returns '' for empty input and null for anything that is not a real date.
+export function parseDate(text) {
+  text = String(text || '').trim();
+  if (!text) return '';
+  const m = text.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (!m) return null;
+  const d = +m[1], mo = +m[2], y = +m[3], date = new Date(y, mo - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
+  return `${y}-${pad(mo)}-${pad(d)}`;
 }
 export const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label || '';
 export function formatDate(iso) {

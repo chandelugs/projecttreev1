@@ -2,7 +2,7 @@
 //  - remote: the team's Google Sheet, reached through Apps Script (appsscript/Code.gs)
 //  - local:  this browser's storage, used for previews and development
 // Shared data (projects, cards) and per-user data (views) are kept apart on purpose.
-import { summarise } from './schema.js';
+import { summarise, todayISO } from './schema.js';
 
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
 
@@ -42,11 +42,12 @@ const remoteStore = {
     return call('saveCard', pid, rest);
   },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
+  async completedTasks() { return call('completedTasks'); },
   async saveView(key, view) { if (cache.loads[key]) cache.loads[key].view = JSON.parse(JSON.stringify(view)); return call('saveView', key, view); },
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v5';
+const KEY = 'projecttree.v6';
 let db = null;
 const uid = newId;
 function load() {
@@ -56,7 +57,7 @@ function load() {
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
 function seed() {
   const pid = 'example';
-  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements });
+  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements, notes: id === 't4' ? 'Thread tension uneven on first sample. Waiting on a second hide before restitching.' : '', completedAt: status === 'done' ? '2026-11-19' : '' });
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
@@ -112,8 +113,11 @@ const localStore = {
   },
   async saveCard(pid, { projectName, ...card }) {
     const list = db.cards[pid] || (db.cards[pid] = []);
-    if (!card.id) { card = { ...card, id: uid() }; list.push(card); }
-    else { const i = list.findIndex(c => c.id === card.id); if (i >= 0) list[i] = { ...card }; else list.push({ ...card }); }
+    if (!card.id) card = { ...card, id: uid() };
+    const i = list.findIndex(c => c.id === card.id), before = list[i];
+    // Record the day a card first reaches Done; clear it if the card is reopened.
+    card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
+    if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
     persist();
     return { ...card };
   },
@@ -123,6 +127,13 @@ const localStore = {
     const v = db.views[pid]; if (v) delete v.positions[id];
     persist();
     return true;
+  },
+  async completedTasks() {
+    const out = [];
+    for (const p of db.projects) for (const c of db.cards[p.id] || []) {
+      if (c.type === 'task' && c.status === 'done') out.push({ id: c.id, title: c.title, assignee: c.assignee || '', projectName: p.name, completedAt: c.completedAt || '', approx: !c.completedAt });
+    }
+    return out;
   },
   async saveView(pid, view) { db.views[pid] = JSON.parse(JSON.stringify(view)); persist(); return true; },
 };

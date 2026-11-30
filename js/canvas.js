@@ -155,7 +155,8 @@ export function mountCanvas(root, source) {
       el('div', { class: 'card-top' },
         el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
-      el('div', { class: 'card-title', text: card.title }), meta));
+      el('div', { class: 'card-title', text: card.title }), meta,
+      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null));
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
