@@ -123,7 +123,10 @@ button, input, select { font: inherit; color: inherit; }
 .card-title { font-weight: 600; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .card[data-type="requirement"] .card-title { font: 500 18px/1.25 var(--font-display); }
 .card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); align-items: center; font-variant-numeric: tabular-nums; }
-.card-notes { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 7px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.card-notes { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card-resize { position: absolute; top: 0; bottom: 0; right: -7px; width: 14px; cursor: ew-resize; touch-action: none; }
+.card-resize::after { content: ""; position: absolute; top: 50%; left: 5px; width: 4px; height: 28px; margin-top: -14px; border-radius: 2px; background: var(--muted); opacity: 0; transition: opacity 150ms ease-out; }
+.card:hover .card-resize::after, .card.resizing .card-resize::after { opacity: .7; }
 .card-meta b { font-weight: 500; color: var(--ink); }
 .pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--ink); }
 .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--st); }

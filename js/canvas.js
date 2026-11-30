@@ -3,6 +3,7 @@ import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBuc
 import { el, toast, cardEditor, reducedMotion, loaderAfter, run } from './ui.js';
 import { nav } from './nav.js';
 
+const MIN_W = 180, MAX_W = 640;
 const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270, LABEL_H = 52;
 const SVGNS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -28,7 +29,7 @@ export function mountCanvas(root, source) {
   const sizes = new Map();    // id -> {w,h}
   const lines = new Map();    // "taskId|requirementId" -> <line>
   const selected = new Set();
-  let view = { camera: null, positions: {}, labels: [] }; // per-user
+  let view = { camera: null, positions: {}, labels: [], widths: {} }; // per-user
   const cam = { x: 0, y: 0, k: 1 };
   let anim = 0, saveTimer = 0, selectMode = false;
 
@@ -42,7 +43,7 @@ export function mountCanvas(root, source) {
   const empty = el('div', { class: 'canvas-empty', hidden: true, text: byAssignee ? 'No tasks are assigned to ' + source.name + '.' : 'This canvas is empty.' });
   const areaBox = el('div', { class: 'area-box', hidden: true });
   const viewport = el('div', { class: 'viewport' }, world, empty, areaBox,
-    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit' }));
+    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit · drag a card’s right edge to resize' }));
   const btn = (text, onclick, cls = '', label) => el('button', { class: 'btn ' + cls, type: 'button', text, onclick, 'aria-label': label || text });
   const groupKeys = byAssignee ? ['status', 'priority', 'deadline', 'project'] : ['status', 'type', 'priority', 'deadline'];
   const groupSelect = el('select', { class: 'btn', id: 'group-by', 'aria-label': 'Group by' }, el('option', { value: '', text: 'Group by…' }),
@@ -147,6 +148,7 @@ export function mountCanvas(root, source) {
     }
     node.dataset.type = card.type;
     node.dataset.status = card.status;
+    node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
     if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
@@ -156,7 +158,8 @@ export function mountCanvas(root, source) {
         el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
       el('div', { class: 'card-title', text: card.title }), meta,
-      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null));
+      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null),
+      el('div', { class: 'card-resize', title: 'Drag to resize' }));
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -195,7 +198,7 @@ export function mountCanvas(root, source) {
     return { x: (r.width / 2 - cam.x) / cam.k - 120 + n * 24, y: (r.height / 2 - cam.y) / cam.k - 60 + n * 24 };
   }
   function removeCard(id) {
-    cards.delete(id); nodes.get(id)?.remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id]; selected.delete(id);
+    cards.delete(id); nodes.get(id)?.remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id]; delete view.widths[id]; selected.delete(id);
   }
   // Brings the canvas in line with the shared card list. Cards this user has not
   // placed yet (for example, ones a teammate just added) land in a row beneath the rest.
@@ -274,7 +277,7 @@ export function mountCanvas(root, source) {
       let y = 0;
       for (const c of column.cards) { targets[c.id] = { x, y }; y += sizes.get(c.id).h + ROW_GAP; }
       if (withLabels) labels.push({ x, y: -LABEL_H, text: `${column.label} · ${column.cards.length}` });
-      x += COL_W + COL_GAP;
+      x += Math.max(COL_W, ...column.cards.map(c => sizes.get(c.id).w)) + COL_GAP;
     }
     return { targets, labels };
   }
@@ -319,10 +322,10 @@ export function mountCanvas(root, source) {
     sort() {
       if (!cards.size) return;
       const ordered = [...cards.values()].sort(byDue), perRow = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
-      const targets = {}; let y = 0;
+      const targets = {}, step = Math.max(COL_W, ...ordered.map(c => sizes.get(c.id).w)) + 40; let y = 0;
       for (let i = 0; i < ordered.length; i += perRow) {
         const row = ordered.slice(i, i + perRow);
-        row.forEach((c, j) => { targets[c.id] = { x: j * (COL_W + 40), y }; });
+        row.forEach((c, j) => { targets[c.id] = { x: j * step, y }; });
         y += Math.max(...row.map(c => sizes.get(c.id).h)) + 40;
       }
       applyLayout({ targets }, 'Sorted by deadline');
@@ -367,7 +370,8 @@ export function mountCanvas(root, source) {
     if (pointers.size === 2) { endDrag(gesture); gesture = startPinch(); return; }
     const base = { sx: e.clientX, sy: e.clientY, moved: false, shift: e.shiftKey };
     const cardEl = e.target.closest('.card');
-    if (cardEl) gesture = { ...base, kind: 'card', id: cardEl.dataset.id, origins: null };
+    if (cardEl && e.target.closest('.card-resize')) { gesture = { ...base, kind: 'resize', id: cardEl.dataset.id, ow: sizes.get(cardEl.dataset.id).w }; cardEl.classList.add('resizing'); }
+    else if (cardEl) gesture = { ...base, kind: 'card', id: cardEl.dataset.id, origins: null };
     else if (selectMode) gesture = { ...base, kind: 'area' };
     else { gesture = { ...base, kind: 'pan', ox: cam.x, oy: cam.y }; viewport.classList.add('panning'); }
   });
@@ -383,7 +387,15 @@ export function mountCanvas(root, source) {
     }
     const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
     if (!g.moved && Math.hypot(dx, dy) < 4) return;
-    if (g.kind === 'pan') {
+    if (g.kind === 'resize') {
+      // Width is set by hand; height follows the text, so notes always wrap in full.
+      g.moved = true;
+      const node = nodes.get(g.id), w = Math.round(clamp(g.ow + dx / cam.k, MIN_W, MAX_W));
+      node.style.width = w + 'px';
+      view.widths[g.id] = w;
+      sizes.set(g.id, { w: node.offsetWidth, h: node.offsetHeight });
+      positionLinks();
+    } else if (g.kind === 'pan') {
       g.moved = true;
       cam.x = g.ox + dx; cam.y = g.oy + dy;
       applyCamera();
@@ -420,6 +432,7 @@ export function mountCanvas(root, source) {
     gesture = null;
     endDrag(g);
     const up = e.type === 'pointerup';
+    if (g.kind === 'resize') { nodes.get(g.id)?.classList.remove('resizing'); if (g.moved) queueSave(); return; }
     if (g.kind === 'card') {
       if (g.moved) { lastTap = { id: null, time: 0 }; queueSave(); return; }
       if (!up) return;
@@ -473,6 +486,7 @@ export function mountCanvas(root, source) {
   function show(data) {
     title.textContent = data.project.name;
     view = data.view;
+    view.widths = view.widths || {};
     projects = data.projects || [];
     const fresh = !Object.keys(view.positions).length;
     for (const id of Object.keys(view.positions)) if (!data.cards.some(c => c.id === id)) delete view.positions[id];
