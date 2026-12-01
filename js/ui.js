@@ -107,10 +107,16 @@ export function projectEditor(project) {
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
     for (const f of PROJECT_FIELDS) {
       const id = 'project-field-' + f.id;
-      const input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
+      let input;
+      if (f.kind === 'select') {
+        input = el('select', { id });
+        if (f.optional) input.append(el('option', { value: '', text: f.optional }));
+        for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
+        if (project[f.id] && !f.options.some(o => o.id === project[f.id])) input.append(el('option', { value: project[f.id], text: project[f.id] }));
+      } else input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
       input.value = project[f.id] || '';
       inputs[f.id] = input;
-      grid.append(el('div', { class: 'field wide' }, el('label', { for: id, text: f.label }), input));
+      grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), input));
     }
     const archive = el('button', { class: 'btn', type: 'button', text: 'Archive project' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });

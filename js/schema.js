@@ -16,15 +16,25 @@ export const PRIORITIES = [
   { id: 'high', label: 'High' },
 ];
 // What a project holds besides its cards. Add a row to add a detail.
+// One category per project, chosen by what the project is mainly developing: a fit for a
+// specific watch is "Watch fitment" whatever it is made of; Leather, Rubber and Fabric are
+// for projects about the material itself; a strap range mixing materials is "Strap collections".
+export const PROJECT_CATEGORIES = ['Watch fitment', 'Leather', 'Rubber', 'Fabric', 'Strap collections', 'Hardware',
+  'Tools and accessories', 'Packaging', 'VM and events', 'B2B', 'Internal and others'].map(name => ({ id: name, label: name }));
 export const PROJECT_FIELDS = [
-  { id: 'name', label: 'Project name', kind: 'text', required: true },
+  { id: 'name', label: 'Project name', kind: 'text', required: true, wide: true },
+  { id: 'category', label: 'Category', kind: 'select', options: PROJECT_CATEGORIES, optional: 'No category' },
+  { id: 'owner', label: 'Owner', kind: 'select', options: 'assignees', optional: 'No owner' },
   // Matches the "Project ID" of the same project in Notion, so the two records can be paired up later.
-  { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text' },
-  { id: 'description', label: 'Description', kind: 'textarea' },
+  { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text', wide: true },
+  { id: 'description', label: 'Description', kind: 'textarea', wide: true },
 ];
+// How the Project Tree page can be grouped. Each entry names a project detail that is a single choice.
+export const PROJECT_GROUPINGS = ['category', 'owner'];
 // The team. Edit this list to add or remove assignees.
 export const ASSIGNEES = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'].map(name => ({ id: name, label: name }));
 export const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+PROJECT_FIELDS.find(f => f.id === 'owner').options = ASSIGNEES;
 export const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
   { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },

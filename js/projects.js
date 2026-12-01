@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { CARD_TYPES, ASSIGNEES, slug, formatDate } from './schema.js';
+import { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatDate } from './schema.js';
 import { el, toast, loaderAfter, confirmDialog, projectEditor, run } from './ui.js';
 import { nav } from './nav.js';
 
@@ -7,6 +7,10 @@ import { nav } from './nav.js';
 const flag = v => v === true || String(v).toLowerCase() === 'true';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let showArchive = false, query = '';
+// The chosen grouping is remembered per browser; the page works the same if that storage is unavailable.
+let groupBy = '';
+try { groupBy = localStorage.getItem('projecttree.groupBy') || ''; } catch {}
+if (!PROJECT_GROUPINGS.includes(groupBy)) groupBy = '';
 
 export function mountProjects(root) {
   let alive = true;
@@ -17,7 +21,13 @@ export function mountProjects(root) {
   const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title or ID', 'aria-label': 'Search projects by title or ID', autocomplete: 'off' });
   search.value = query;
   search.addEventListener('input', () => { query = search.value; render(current); });
-  const searchRow = el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search);
+  const groupSelect = el('select', { class: 'btn', id: 'project-group-by', 'aria-label': 'Group projects by' }, el('option', { value: '', text: 'No grouping' }),
+    ...PROJECT_GROUPINGS.map(id => el('option', { value: id, text: 'Group by ' + PROJECT_FIELDS.find(f => f.id === id).label.toLowerCase() })));
+  groupSelect.value = groupBy;
+  groupSelect.addEventListener('change', () => { groupBy = groupSelect.value; try { localStorage.setItem('projecttree.groupBy', groupBy); } catch {} render(current); });
+  const searchRow = el('div', { class: 'filter-row' },
+    el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), groupSelect);
+  const groupsBox = el('div', { class: 'stack', id: 'project-groups' });
   const criticalTitle = el('h3', { class: 'group-title critical-title', text: 'Critical', hidden: true });
   const criticalList = el('ul', { class: 'project-list', id: 'critical-projects' });
   const otherTitle = el('h3', { class: 'group-title', text: 'Other projects', hidden: true });
@@ -29,7 +39,7 @@ export function mountProjects(root) {
   const screen = el('div', { class: 'screen projects' },
     el('div', { class: 'projects-inner' },
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, archiveToggle, archiveList),
+      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
@@ -49,7 +59,7 @@ export function mountProjects(root) {
     const idle = s.openTasks === undefined ? !(s.task > 0) : s.openTasks === 0;
     const open = el('button', { class: 'project-open' + (!p.archived && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name' }, flag(p.critical) && !p.archived ? el('span', { class: 'critical-badge', text: 'Critical' }) : null, p.name),
-      p.notionId ? el('span', { class: 'project-id', text: p.notionId }) : null,
+      [p.notionId, p.category, p.owner].some(Boolean) ? el('span', { class: 'project-id', text: [p.notionId, p.category, p.owner].filter(Boolean).join(' · ') }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
       el('span', { class: 'project-meta', text: meta }), health);
     const actions = [];
@@ -77,9 +87,24 @@ export function mountProjects(root) {
     criticalTitle.hidden = otherTitle.hidden = !critical.length;
     criticalList.replaceChildren(...critical.map(row));
     criticalList.hidden = !critical.length;
-    list.replaceChildren(...others.map(row));
-    list.hidden = critical.length > 0 && !others.length;
-    otherTitle.hidden = otherTitle.hidden || !others.length;
+    // With a grouping chosen, the remaining projects are split under one heading per value,
+    // in the order the options are defined, with projects that have no value last.
+    const field = PROJECT_FIELDS.find(f => f.id === groupBy);
+    const grouped = !!field && others.length > 0;
+    groupsBox.replaceChildren();
+    groupsBox.hidden = !grouped;
+    if (grouped) {
+      const known = field.options.map(o => o.id);
+      const extra = [...new Set(others.map(p => p[groupBy]).filter(v => v && !known.includes(v)))];
+      for (const value of [...known, ...extra, '']) {
+        const members = others.filter(p => (p[groupBy] || '') === value);
+        if (!members.length) continue;
+        groupsBox.append(el('h3', { class: 'group-title', text: `${value || field.optional} · ${members.length}` }), el('ul', { class: 'project-list' }, ...members.map(row)));
+      }
+    }
+    list.replaceChildren(...(grouped ? [] : others.map(row)));
+    list.hidden = grouped || (critical.length > 0 && !others.length);
+    otherTitle.hidden = grouped || otherTitle.hidden || !others.length;
     if (!active.length) list.append(el('li', { class: 'empty', text: q ? `No active project matches “${query.trim()}”.` : admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
     archiveToggle.hidden = !archived.length;
     archiveToggle.textContent = `${showArchive ? 'Hide' : 'Show'} archive (${archived.length})`;

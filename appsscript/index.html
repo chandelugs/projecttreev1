@@ -76,6 +76,8 @@ button, input, select { font: inherit; color: inherit; }
 .new-project { display: flex; gap: 8px; flex-wrap: wrap; }
 .new-project .text-input { flex: 1 1 220px; }
 .new-project { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.filter-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.filter-row .search-row { flex: 1 1 240px; margin-top: 0; }
 .search-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 0 2px; border-bottom: 2px solid var(--line); cursor: text; transition: border-color 200ms ease-out; }
 .search-row:focus-within { border-color: var(--accent); }
 .search-icon { flex: none; width: 13px; height: 13px; border: 2px solid var(--muted); border-radius: 50%; position: relative; margin-right: 4px; }
@@ -278,15 +280,25 @@ const PRIORITIES = [
   { id: 'high', label: 'High' },
 ];
 // What a project holds besides its cards. Add a row to add a detail.
+// One category per project, chosen by what the project is mainly developing: a fit for a
+// specific watch is "Watch fitment" whatever it is made of; Leather, Rubber and Fabric are
+// for projects about the material itself; a strap range mixing materials is "Strap collections".
+const PROJECT_CATEGORIES = ['Watch fitment', 'Leather', 'Rubber', 'Fabric', 'Strap collections', 'Hardware',
+  'Tools and accessories', 'Packaging', 'VM and events', 'B2B', 'Internal and others'].map(name => ({ id: name, label: name }));
 const PROJECT_FIELDS = [
-  { id: 'name', label: 'Project name', kind: 'text', required: true },
+  { id: 'name', label: 'Project name', kind: 'text', required: true, wide: true },
+  { id: 'category', label: 'Category', kind: 'select', options: PROJECT_CATEGORIES, optional: 'No category' },
+  { id: 'owner', label: 'Owner', kind: 'select', options: 'assignees', optional: 'No owner' },
   // Matches the "Project ID" of the same project in Notion, so the two records can be paired up later.
-  { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text' },
-  { id: 'description', label: 'Description', kind: 'textarea' },
+  { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text', wide: true },
+  { id: 'description', label: 'Description', kind: 'textarea', wide: true },
 ];
+// How the Project Tree page can be grouped. Each entry names a project detail that is a single choice.
+const PROJECT_GROUPINGS = ['category', 'owner'];
 // The team. Edit this list to add or remove assignees.
 const ASSIGNEES = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'].map(name => ({ id: name, label: name }));
 const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+PROJECT_FIELDS.find(f => f.id === 'owner').options = ASSIGNEES;
 const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
   { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
@@ -348,7 +360,7 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_FIELDS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, labelOf, formatDate };
 })();
 const __nav = (() => {
 // Screen routing. On a normal site the route lives in the URL hash so a reload
@@ -474,10 +486,16 @@ function projectEditor(project) {
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
     for (const f of PROJECT_FIELDS) {
       const id = 'project-field-' + f.id;
-      const input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
+      let input;
+      if (f.kind === 'select') {
+        input = el('select', { id });
+        if (f.optional) input.append(el('option', { value: '', text: f.optional }));
+        for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
+        if (project[f.id] && !f.options.some(o => o.id === project[f.id])) input.append(el('option', { value: project[f.id], text: project[f.id] }));
+      } else input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
       input.value = project[f.id] || '';
       inputs[f.id] = input;
-      grid.append(el('div', { class: 'field wide' }, el('label', { for: id, text: f.label }), input));
+      grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), input));
     }
     const archive = el('button', { class: 'btn', type: 'button', text: 'Archive project' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
@@ -739,13 +757,17 @@ return { store };
 })();
 const __projects = (() => {
 const { store } = __store;
-const { CARD_TYPES, ASSIGNEES, slug, formatDate } = __schema;
+const { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatDate } = __schema;
 const { el, toast, loaderAfter, confirmDialog, projectEditor, run } = __ui;
 const { nav } = __nav;
 // The Sheet may hand a tick box back as true or as the text "true".
 const flag = v => v === true || String(v).toLowerCase() === 'true';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let showArchive = false, query = '';
+// The chosen grouping is remembered per browser; the page works the same if that storage is unavailable.
+let groupBy = '';
+try { groupBy = localStorage.getItem('projecttree.groupBy') || ''; } catch {}
+if (!PROJECT_GROUPINGS.includes(groupBy)) groupBy = '';
 
 function mountProjects(root) {
   let alive = true;
@@ -756,7 +778,13 @@ function mountProjects(root) {
   const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title or ID', 'aria-label': 'Search projects by title or ID', autocomplete: 'off' });
   search.value = query;
   search.addEventListener('input', () => { query = search.value; render(current); });
-  const searchRow = el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search);
+  const groupSelect = el('select', { class: 'btn', id: 'project-group-by', 'aria-label': 'Group projects by' }, el('option', { value: '', text: 'No grouping' }),
+    ...PROJECT_GROUPINGS.map(id => el('option', { value: id, text: 'Group by ' + PROJECT_FIELDS.find(f => f.id === id).label.toLowerCase() })));
+  groupSelect.value = groupBy;
+  groupSelect.addEventListener('change', () => { groupBy = groupSelect.value; try { localStorage.setItem('projecttree.groupBy', groupBy); } catch {} render(current); });
+  const searchRow = el('div', { class: 'filter-row' },
+    el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), groupSelect);
+  const groupsBox = el('div', { class: 'stack', id: 'project-groups' });
   const criticalTitle = el('h3', { class: 'group-title critical-title', text: 'Critical', hidden: true });
   const criticalList = el('ul', { class: 'project-list', id: 'critical-projects' });
   const otherTitle = el('h3', { class: 'group-title', text: 'Other projects', hidden: true });
@@ -768,7 +796,7 @@ function mountProjects(root) {
   const screen = el('div', { class: 'screen projects' },
     el('div', { class: 'projects-inner' },
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, archiveToggle, archiveList),
+      el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
@@ -788,7 +816,7 @@ function mountProjects(root) {
     const idle = s.openTasks === undefined ? !(s.task > 0) : s.openTasks === 0;
     const open = el('button', { class: 'project-open' + (!p.archived && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name' }, flag(p.critical) && !p.archived ? el('span', { class: 'critical-badge', text: 'Critical' }) : null, p.name),
-      p.notionId ? el('span', { class: 'project-id', text: p.notionId }) : null,
+      [p.notionId, p.category, p.owner].some(Boolean) ? el('span', { class: 'project-id', text: [p.notionId, p.category, p.owner].filter(Boolean).join(' · ') }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
       el('span', { class: 'project-meta', text: meta }), health);
     const actions = [];
@@ -816,9 +844,24 @@ function mountProjects(root) {
     criticalTitle.hidden = otherTitle.hidden = !critical.length;
     criticalList.replaceChildren(...critical.map(row));
     criticalList.hidden = !critical.length;
-    list.replaceChildren(...others.map(row));
-    list.hidden = critical.length > 0 && !others.length;
-    otherTitle.hidden = otherTitle.hidden || !others.length;
+    // With a grouping chosen, the remaining projects are split under one heading per value,
+    // in the order the options are defined, with projects that have no value last.
+    const field = PROJECT_FIELDS.find(f => f.id === groupBy);
+    const grouped = !!field && others.length > 0;
+    groupsBox.replaceChildren();
+    groupsBox.hidden = !grouped;
+    if (grouped) {
+      const known = field.options.map(o => o.id);
+      const extra = [...new Set(others.map(p => p[groupBy]).filter(v => v && !known.includes(v)))];
+      for (const value of [...known, ...extra, '']) {
+        const members = others.filter(p => (p[groupBy] || '') === value);
+        if (!members.length) continue;
+        groupsBox.append(el('h3', { class: 'group-title', text: `${value || field.optional} · ${members.length}` }), el('ul', { class: 'project-list' }, ...members.map(row)));
+      }
+    }
+    list.replaceChildren(...(grouped ? [] : others.map(row)));
+    list.hidden = grouped || (critical.length > 0 && !others.length);
+    otherTitle.hidden = grouped || otherTitle.hidden || !others.length;
     if (!active.length) list.append(el('li', { class: 'empty', text: q ? `No active project matches “${query.trim()}”.` : admin ? 'No projects yet. Name one above to create its canvas.' : 'No projects yet.' }));
     archiveToggle.hidden = !archived.length;
     archiveToggle.textContent = `${showArchive ? 'Hide' : 'Show'} archive (${archived.length})`;

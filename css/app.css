@@ -69,6 +69,8 @@ button, input, select { font: inherit; color: inherit; }
 .new-project { display: flex; gap: 8px; flex-wrap: wrap; }
 .new-project .text-input { flex: 1 1 220px; }
 .new-project { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.filter-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.filter-row .search-row { flex: 1 1 240px; margin-top: 0; }
 .search-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 0 2px; border-bottom: 2px solid var(--line); cursor: text; transition: border-color 200ms ease-out; }
 .search-row:focus-within { border-color: var(--accent); }
 .search-icon { flex: none; width: 13px; height: 13px; border: 2px solid var(--muted); border-radius: 50%; position: relative; margin-right: 4px; }
