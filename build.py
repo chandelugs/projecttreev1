@@ -5,8 +5,60 @@ import re, pathlib
 root = pathlib.Path(__file__).parent
 ORDER = ['schema', 'nav', 'ui', 'store', 'projects', 'report', 'canvas', 'completed', 'main']  # dependencies first
 
+# Apps Script removes "//" comments from the page before serving it, and its remover only
+# understands '…' and "…" strings. A "//" inside a `template` or a /regex/ is cut off mid-line,
+# which breaks the script. So: whole-line comments are dropped here, and the build fails if
+# anything that remover would still treat as a comment is left.
+GUARD = r'''// Safety net: if the app cannot start, say why on the page instead of leaving it blank.
+(function () {
+  function fail(message) {
+    var app = document.getElementById('app');
+    // If a screen is already up, the app handles its own errors.
+    if (!app || app.querySelector('.screen')) return;
+    app.textContent = '';
+    var box = document.createElement('div');
+    box.className = 'canvas-empty start-error';
+    box.textContent = message;
+    app.appendChild(box);
+  }
+  window.addEventListener('error', function (e) {
+    fail('Project Tree could not start. Error: ' + e.message + ' (line ' + e.lineno + ')');
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    fail('Project Tree could not start. Error: ' + ((e.reason && e.reason.message) || e.reason));
+  });
+  setTimeout(function () {
+    var app = document.getElementById('app');
+    if (app && !app.querySelector('.screen') && !app.querySelector('.start-error')) fail('Project Tree is still waiting for the server after 20 seconds. Reload the page; if this keeps happening, the server is not answering.');
+  }, 20000);
+})();
+'''
+
+def drop_comment_lines(src):
+    return '\n'.join(l for l in src.split('\n') if not l.lstrip().startswith('//'))
+
+def naive_comment_hits(js):
+    hits, i, n, state, line = [], 0, len(js), None, 1
+    while i < n:
+        c = js[i]
+        if c == '\n': line += 1
+        if state in ('"', "'"):
+            if c == '\\': i += 2; continue
+            if c == state or c == '\n': state = None
+        elif state == '/*':
+            if js.startswith('*/', i): state = None; i += 2; continue
+        elif c in ('"', "'"): state = c
+        elif js.startswith('/*', i): state = '/*'; i += 2; continue
+        elif js.startswith('//', i):
+            end = js.find('\n', i); end = n if end < 0 else end
+            start = js.rfind('\n', 0, i) + 1
+            hits.append((line, js[start:end].strip()[:150]))
+            i = end; continue
+        i += 1
+    return hits
+
 def module(name):
-    src = (root / 'js' / f'{name}.js').read_text()
+    src = drop_comment_lines((root / 'js' / f'{name}.js').read_text())
     src = re.sub(r"^import\s*\{([^}]*)\}\s*from\s*'\./(\w+)\.js';\s*$",
                  lambda m: f"const {{{m.group(1)}}} = __{m.group(2)};", src, flags=re.M)
     exports = re.findall(r"^export\s+(?:async\s+)?(?:const|let|function)\s+(\w+)", src, flags=re.M)
@@ -16,6 +68,10 @@ def module(name):
 js = "(() => {\n'use strict';\n" + ''.join(module(n) for n in ORDER) + "})();"
 assert not re.search(r"^\s*(import|export)\s", js, flags=re.M), 'unbundled import/export left over'
 js = js.replace('</script', '<\\/script')
+GUARD = drop_comment_lines(GUARD)
+problems = naive_comment_hits(js) + naive_comment_hits(GUARD)
+if problems:
+    raise SystemExit('Build stopped: Apps Script would cut these lines at "//":\n' + '\n'.join(f'  line {n}: {t}' for n, t in problems))
 css = (root / 'css' / 'app.css').read_text()
 html = f"""<!doctype html>
 <html lang="en">
@@ -30,28 +86,7 @@ html = f"""<!doctype html>
 <div id="app"></div>
 <div id="toast" class="toast" role="status"></div>
 <script>
-// Safety net: if the app cannot start, say why on the page instead of leaving it blank.
-(function () {{
-  function fail(message) {{
-    var app = document.getElementById('app');
-    if (!app || app.querySelector('.screen')) return; // a screen is up; the app handles its own errors
-    app.textContent = '';
-    var box = document.createElement('div');
-    box.className = 'canvas-empty start-error';
-    box.textContent = message;
-    app.appendChild(box);
-  }}
-  window.addEventListener('error', function (e) {{
-    fail('Project Tree could not start. Error: ' + e.message + ' (line ' + e.lineno + ')');
-  }});
-  window.addEventListener('unhandledrejection', function (e) {{
-    fail('Project Tree could not start. Error: ' + ((e.reason && e.reason.message) || e.reason));
-  }});
-  setTimeout(function () {{
-    var app = document.getElementById('app');
-    if (app && !app.querySelector('.screen') && !app.querySelector('.start-error')) fail('Project Tree is still waiting for the server after 20 seconds. Reload the page; if this keeps happening, the server is not answering.');
-  }}, 20000);
-}})();
+{GUARD}
 </script>
 <script>
 {js}

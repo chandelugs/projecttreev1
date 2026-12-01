@@ -15,7 +15,8 @@
 (function () {
   function fail(message) {
     var app = document.getElementById('app');
-    if (!app || app.querySelector('.screen')) return; // a screen is up; the app handles its own errors
+    // If a screen is already up, the app handles its own errors.
+    if (!app || app.querySelector('.screen')) return;
     app.textContent = '';
     var box = document.createElement('div');
     box.className = 'canvas-empty start-error';

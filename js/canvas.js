@@ -25,12 +25,14 @@ export function mountCanvas(root, source) {
     promise.then(() => { pending--; if (alive) toast(done); },
       e => { pending--; if (alive) { undo(); toast('Not saved. ' + ((e && e.message) || 'Try again.')); } });
   }
-  const cards = new Map();    // id -> card data (shared)
-  const nodes = new Map();    // id -> element
-  const sizes = new Map();    // id -> {w,h}
-  const lines = new Map();    // "taskId|requirementId" -> <line>
+  // cards: id -> card data (shared). nodes: id -> element. sizes: id -> {w,h}.
+  // lines: "taskId|requirementId" -> <line>. view: this person's own layout.
+  const cards = new Map();
+  const nodes = new Map();
+  const sizes = new Map();
+  const lines = new Map();
   const selected = new Set();
-  let view = { camera: null, positions: {}, labels: [], widths: {} }; // per-user
+  let view = { camera: null, positions: {}, labels: [], widths: {} };
   const cam = { x: 0, y: 0, k: 1 };
   let anim = 0, saveTimer = 0, selectMode = false;
 
@@ -168,7 +170,7 @@ export function mountCanvas(root, source) {
     node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
     const links = parseLinks(card.links);
     const linkList = links.length ? el('div', { class: 'card-links' }, ...links.map(l =>
-      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.replace(/^https:\/\//, '').slice(0, 40) }))) : null;
+      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) }))) : null;
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
     if (card.assignee) meta.append(el('b', { text: card.assignee }));

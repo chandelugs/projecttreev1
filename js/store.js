@@ -11,7 +11,8 @@ const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 // Refreshing or closing the page cuts off any request in flight; that is not an error worth showing.
 let leaving = false;
 if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
-const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView']; // safe to repeat
+// Calls that are safe to repeat.
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView'];
 const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)

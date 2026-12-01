@@ -279,11 +279,10 @@ select.btn { padding-right: 8px; }
 <div id="app"></div>
 <div id="toast" class="toast" role="status"></div>
 <script>
-// Safety net: if the app cannot start, say why on the page instead of leaving it blank.
 (function () {
   function fail(message) {
     var app = document.getElementById('app');
-    if (!app || app.querySelector('.screen')) return; // a screen is up; the app handles its own errors
+    if (!app || app.querySelector('.screen')) return;
     app.textContent = '';
     var box = document.createElement('div');
     box.className = 'canvas-empty start-error';
@@ -301,13 +300,12 @@ select.btn { padding-right: 8px; }
     if (app && !app.querySelector('.screen') && !app.querySelector('.start-error')) fail('Project Tree is still waiting for the server after 20 seconds. Reload the page; if this keeps happening, the server is not answering.');
   }, 20000);
 })();
+
 </script>
 <script>
 (() => {
 'use strict';
 const __schema = (() => {
-// Single source of truth for what a card holds. Cards, the edit form and any
-// future table view all render from FIELDS, so adding a field means adding a row here.
 const CARD_TYPES = [
   { id: 'requirement', label: 'Requirement' },
   { id: 'task', label: 'Task' },
@@ -323,43 +321,33 @@ const PRIORITIES = [
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
 ];
-// What a project holds besides its cards. Add a row to add a detail.
-// One category per project, chosen by what the project is mainly developing: a fit for a
-// specific watch is "Watch fitment" whatever it is made of; Leather, Rubber and Fabric are
-// for projects about the material itself; a strap range mixing materials is "Strap collections".
 const PROJECT_CATEGORIES = ['Watch fitment', 'Leather', 'Rubber', 'Fabric', 'Strap collections', 'Hardware',
   'Tools and accessories', 'Packaging', 'VM and events', 'B2B', 'Internal and others'].map(name => ({ id: name, label: name }));
 const PROJECT_FIELDS = [
   { id: 'name', label: 'Project name', kind: 'text', required: true, wide: true },
   { id: 'category', label: 'Category', kind: 'select', options: PROJECT_CATEGORIES, optional: 'No category' },
   { id: 'owner', label: 'Owner', kind: 'select', options: 'assignees', optional: 'No owner' },
-  // Matches the "Project ID" of the same project in Notion, so the two records can be paired up later.
   { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text', wide: true },
   { id: 'description', label: 'Description', kind: 'textarea', wide: true },
 ];
-// How the Project Tree page can be grouped. Each entry names a project detail that is a single choice.
 const PROJECT_GROUPINGS = ['category', 'owner'];
-// The team. Edit this list to add or remove assignees.
 const ASSIGNEES = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'].map(name => ({ id: name, label: name }));
 const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 PROJECT_FIELDS.find(f => f.id === 'owner').options = ASSIGNEES;
 const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
   { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
-  // A task may link to one or more requirements, or to none (a floater).
   { id: 'requirements', label: 'Linked requirements', kind: 'links', onlyFor: 'task', wide: true },
   { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
   { id: 'assignee', label: 'Assignee', kind: 'select', options: ASSIGNEES, optional: 'Unassigned' },
   { id: 'due', label: 'Due date', kind: 'date' },
   { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
-  // Clickable links (a Drive folder, a Slack thread). Stored as one "Name | https://…" per line.
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
-// Deadline columns for "group by deadline". Weeks run Monday to Sunday.
 const DEADLINE_BUCKETS = [
   { id: 'overdue', label: 'Overdue' }, { id: 'thisweek', label: 'Due this week' }, { id: 'nextweek', label: 'Due next week' },
   { id: 'later', label: 'Later' }, { id: 'none', label: 'No deadline' }, { id: 'done', label: 'Done' },
@@ -375,7 +363,6 @@ function deadlineBucket(card, today = todayISO()) {
   if (card.due <= iso(toSunday + 7)) return 'nextweek';
   return 'later';
 }
-// Health of a set of cards, read from their deadlines and priorities.
 function summarise(cards) {
   const today = todayISO();
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
@@ -389,7 +376,6 @@ function summarise(cards) {
   }
   return s;
 }
-// "25/12/2026" -> "2026-12-25". Returns '' for empty input and null for anything that is not a real date.
 function parseDate(text) {
   text = String(text || '').trim();
   if (!text) return '';
@@ -399,10 +385,7 @@ function parseDate(text) {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
-// Every project gets one Documentation card: a requirement in every respect except that it
-// stands for a company process, cannot be deleted, and is left out of the requirement count.
 const isDocumentation = card => card.type === 'requirement' && card.kind === 'documentation';
-// Links text <-> list. Only https:// addresses are kept, so a link can never run anything.
 function parseLinks(text) {
   return String(text || '').split('\n').map(line => {
     const i = line.lastIndexOf('|');
@@ -421,8 +404,6 @@ function formatDate(iso) {
 return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __nav = (() => {
-// Screen routing. On a normal site the route lives in the URL hash so a reload
-// keeps your place; inside Apps Script (a sandboxed frame) it is held in memory.
 const framed = typeof google !== 'undefined' && !!(google.script && google.script.run);
 let current = '';
 const listeners = [];
@@ -460,15 +441,12 @@ function toast(message) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// Shows a placeholder only if the wait passes 300ms. Returns a function that clears it.
 function loaderAfter(container, makeNode, ms = 300) {
   let node = null;
   const timer = setTimeout(() => { node = makeNode(); container.append(node); }, ms);
   return () => { clearTimeout(timer); if (node) node.remove(); };
 }
 
-// Wraps a save or load: shows a small "Working…" pill if it runs past 300ms and
-// toasts the reason if it fails. Resolves to null on failure.
 let busyCount = 0, busyNode = null;
 async function run(promise) {
   if (!busyNode) { busyNode = el('div', { class: 'busy', role: 'status', text: 'Working…' }); document.body.append(busyNode); }
@@ -514,8 +492,6 @@ function confirmDialog({ title, body, confirmLabel }) {
   });
 }
 
-// Shows text for copying. The Copy button uses the clipboard where the browser allows it;
-// otherwise the text is left selected so Ctrl+C / Cmd+C finishes the job.
 function textDialog({ title, text }) {
   const area = el('textarea', { id: 'copy-text', class: 'copy-text', readonly: true, rows: '16', 'aria-label': title });
   area.value = text;
@@ -535,8 +511,6 @@ function textDialog({ title, text }) {
   copy.focus();
 }
 
-// Project details form built from PROJECT_FIELDS.
-// Resolves {action:'save', project} | {action:'archive'} | null.
 function projectEditor(project) {
   return new Promise(resolve => {
     const inputs = {};
@@ -577,9 +551,6 @@ function projectEditor(project) {
   });
 }
 
-// Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
-// ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
-// Resolves {action:'save', card} | {action:'delete'} | null.
 function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
     const inputs = {};
@@ -602,7 +573,6 @@ function cardEditor(card, isNew, ctx = {}) {
         inputs[f.id] = list;
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
       } else if (f.kind === 'urls') {
-        // One row per link: a name and an https:// address.
         const rows = el('div', { class: 'url-rows' });
         const addRow = (link = { label: '', url: '' }) => {
           const n = rows.children.length + '-' + Date.now();
@@ -624,12 +594,10 @@ function cardEditor(card, isNew, ctx = {}) {
           input = el('select', { id, disabled: !!f.fixed });
           if (f.optional) input.append(el('option', { value: '', text: f.optional }));
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
-          // Keep a value that is no longer in the list rather than silently dropping it.
           if (card[f.id] && !f.options.some(o => o.id === card[f.id])) input.append(el('option', { value: card[f.id], text: card[f.id] }));
         } else if (f.kind === 'textarea') {
           input = el('textarea', { id, rows: '3' });
         } else if (f.kind === 'date') {
-          // A plain text box, so the format is DD/MM/YYYY on every device.
           input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
         } else {
           input = el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
@@ -658,7 +626,7 @@ function cardEditor(card, isNew, ctx = {}) {
         else if (f.kind === 'urls') {
           const links = [...inputs[f.id].children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
           const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
-          if (bad) { fail(`Each link needs an address starting with https://. Check “${bad.label || bad.url || 'the empty one'}”.`); return; }
+          if (bad) { fail('Each link needs an address starting with https://. Check “' + (bad.label || bad.url || 'the empty one') + '”.'); return; }
           next[f.id] = formatLinks(links);
         }
         else if (f.kind === 'date') {
@@ -684,30 +652,23 @@ function cardEditor(card, isNew, ctx = {}) {
 return { reducedMotion, el, toast, loaderAfter, run, confirmDialog, textDialog, projectEditor, cardEditor };
 })();
 const __store = (() => {
-// Data layer. Every screen talks to this async API only. Two backends sit behind it:
-//  - remote: the team's Google Sheet, reached through Apps Script (appsscript/Code.gs)
-//  - local:  this browser's storage, used for previews and development
-// Shared data (projects, cards) and per-user data (views) are kept apart on purpose.
 const { summarise, todayISO } = __schema;
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
 
 /* ---------- remote: Apps Script ---------- */
 const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-// Refreshing or closing the page cuts off any request in flight; that is not an error worth showing.
 let leaving = false;
 if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
-const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView']; // safe to repeat
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView'];
 const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
     .withFailureHandler(e => { if (!leaving) reject(new Error(String((e && e.message) || e).replace(/^Error:\s*/, ''))); })[fn](...args));
-// A dropped connection ("NetworkError ... HTTP 0") is retried once before it is reported.
 const call = (fn, ...args) => callOnce(fn, args).catch(e => {
   if (!RETRY.includes(fn) || !/NetworkError|HTTP 0/i.test(e.message)) throw e;
   return new Promise(r => setTimeout(r, 800)).then(() => callOnce(fn, args));
 });
 let bootCache = null;
-// Last answers from the server, so screens can draw at once and refresh behind.
 const cache = { projects: null, loads: {} };
 const touchCards = (pid, fn) => {
   for (const key of Object.keys(cache.loads)) if (key[0] === '@') delete cache.loads[key];
@@ -728,7 +689,6 @@ const remoteStore = {
   async createProject(name) { return call('createProject', name); },
   async updateProject(id, patch) {
     const done = await call('updateProject', id, patch);
-    // Keep the last known copies in step, so other screens show the change at once.
     if (cache.projects) cache.projects = cache.projects.map(p => (p.id === id ? { ...p, ...patch } : p));
     if (cache.loads[id] && patch.name) cache.loads[id].project.name = patch.name;
     return done;
@@ -807,7 +767,6 @@ const localStore = {
     const cards = (db.cards[pid] || []).map(c => ({ ...c, projectId: pid }));
     return JSON.parse(JSON.stringify({ project, cards, view: db.views[pid] || { camera: null, positions: {} } }));
   },
-  // One person's tasks from every project.
   async loadAssignee(name) {
     const cards = [];
     for (const p of db.projects.filter(x => !x.archived)) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
@@ -819,7 +778,6 @@ const localStore = {
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
     card.kind = before ? before.kind || '' : '';
-    // Record the day a card first reaches Done; clear it if the card is reopened.
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
     if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
     persist();
@@ -852,11 +810,9 @@ const { store } = __store;
 const { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatDate } = __schema;
 const { el, toast, loaderAfter, confirmDialog, projectEditor, run } = __ui;
 const { nav } = __nav;
-// The Sheet may hand a tick box back as true or as the text "true".
 const flag = v => v === true || String(v).toLowerCase() === 'true';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let showArchive = false, query = '';
-// The chosen grouping is remembered per browser; the page works the same if that storage is unavailable.
 let groupBy = '';
 try { groupBy = localStorage.getItem('projecttree.groupBy') || ''; } catch {}
 if (!PROJECT_GROUPINGS.includes(groupBy)) groupBy = '';
@@ -866,7 +822,6 @@ function mountProjects(root) {
   const admin = store.me.admin;
   const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Name a new project', 'aria-label': 'New project name', autocomplete: 'off' });
   const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }));
-  // Filters the lists by project title as you type.
   const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title or ID', 'aria-label': 'Search projects by title or ID', autocomplete: 'off' });
   search.value = query;
   search.addEventListener('input', () => { query = search.value; render(current); });
@@ -900,12 +855,9 @@ function mountProjects(root) {
   function row(p) {
     const s = p.summary;
     const meta = CARD_TYPES.map(t => plural(s[t.id] || 0, t.label.toLowerCase())).join(' · ');
-    // Health at a glance, read from card deadlines and priorities.
     const health = el('span', { class: 'project-health' });
     if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
     health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
-    // Outlined in red when nothing is left to do: no tasks at all, or every task is done.
-    // (openTasks is missing only if the server is on an older version; then fall back to "no tasks".)
     const idle = s.openTasks === undefined ? !(s.task > 0) : s.openTasks === 0;
     const open = el('button', { class: 'project-open' + (!p.archived && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name' }, flag(p.critical) && !p.archived ? el('span', { class: 'critical-badge', text: 'Critical' }) : null, p.name),
@@ -932,10 +884,7 @@ function mountProjects(root) {
     const shown = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
     const active = shown.filter(p => !p.archived), archived = shown.filter(p => p.archived);
     searchRow.hidden = projects.length === 0;
-    // Critical projects are listed first, under their own heading, so they are the first thing checked.
     const critical = active.filter(p => flag(p.critical)), others = active.filter(p => !flag(p.critical));
-    // With a grouping chosen, the page widens into a board: one column per value, in the order
-    // the options are defined, projects with no value last, and Critical pinned as the first column.
     const field = PROJECT_FIELDS.find(f => f.id === groupBy);
     const grouped = !!field && active.length > 0;
     inner.classList.toggle('wide', grouped);
@@ -973,7 +922,6 @@ function mountProjects(root) {
     clear();
     if (projects && alive) render(projects);
   }
-  // Applies a change on screen at once, then saves it; a failed save is rolled back.
   async function change(p, patch, message) {
     const before = current;
     render(current.map(x => (x.id === p.id ? { ...x, ...patch } : x)));
@@ -1010,11 +958,7 @@ function mountProjects(root) {
 return { mountProjects };
 })();
 const __report = (() => {
-// Plain-text outputs meant to be copied out of the tool.
 const { ASSIGNEES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, todayISO } = __schema;
-// Remaining to-dos: every task that is not Done, earliest deadline first (tasks with
-// no deadline come last). A project's list is grouped by assignee; a person's list
-// (by = 'project') covers all their projects and is grouped by project.
 function todoText(heading, cards, by = 'assignee') {
   const open = cards.filter(c => c.type === 'task' && c.status !== 'done');
   const lines = [`${heading}: remaining to-dos as of ${formatDate(todayISO())}`, ''];
@@ -1053,27 +997,24 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-// source is { kind: 'project', id } or { kind: 'assignee', name }. The assignee canvas
-// shows one person's tasks from every project and keeps its own saved view.
 function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
   const viewKey = byAssignee ? '@' + source.name : source.id;
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
   let projects = [];
   let alive = true;
-  // Saves run in the background; while any are in flight, refreshes are held back.
   let pending = 0, epoch = 0;
   function commit(promise, done, undo) {
     pending++; epoch++;
     promise.then(() => { pending--; if (alive) toast(done); },
       e => { pending--; if (alive) { undo(); toast('Not saved. ' + ((e && e.message) || 'Try again.')); } });
   }
-  const cards = new Map();    // id -> card data (shared)
-  const nodes = new Map();    // id -> element
-  const sizes = new Map();    // id -> {w,h}
-  const lines = new Map();    // "taskId|requirementId" -> <line>
+  const cards = new Map();
+  const nodes = new Map();
+  const sizes = new Map();
+  const lines = new Map();
   const selected = new Set();
-  let view = { camera: null, positions: {}, labels: [], widths: {} }; // per-user
+  let view = { camera: null, positions: {}, labels: [], widths: {} };
   const cam = { x: 0, y: 0, k: 1 };
   let anim = 0, saveTimer = 0, selectMode = false;
 
@@ -1116,7 +1057,6 @@ function mountCanvas(root, source) {
     viewport);
   root.replaceChildren(screen);
 
-  // Same dialog as on the projects page: name, category, owner, ID, description, and Archive.
   async function editProject() {
     const all = store.peekProjects() || await run(store.listProjects());
     const p = all && all.find(x => x.id === source.id);
@@ -1136,7 +1076,6 @@ function mountCanvas(root, source) {
     readout.textContent = Math.round(cam.k * 100) + '%';
   }
   function stopAnim() { cancelAnimationFrame(anim); anim = 0; }
-  // Eases the camera and/or card positions toward targets together.
   function animate({ camera, positions }, duration) {
     stopAnim();
     const ids = positions ? Object.keys(positions) : [];
@@ -1211,7 +1150,7 @@ function mountCanvas(root, source) {
     node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
     const links = parseLinks(card.links);
     const linkList = links.length ? el('div', { class: 'card-links' }, ...links.map(l =>
-      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.replace(/^https:\/\//, '').slice(0, 40) }))) : null;
+      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) }))) : null;
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
@@ -1228,7 +1167,6 @@ function mountCanvas(root, source) {
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
   }
-  // Column headings left by the last "group by"; cleared by tidy and sort.
   function setLabels(labels) {
     view.labels = labels;
     labelLayer.replaceChildren(...labels.map(l => el('div', { class: 'col-label', text: l.text, style: `transform: translate(${l.x}px, ${l.y}px)` })));
@@ -1264,8 +1202,6 @@ function mountCanvas(root, source) {
   function removeCard(id) {
     cards.delete(id); nodes.get(id)?.remove(); nodes.delete(id); sizes.delete(id); delete view.positions[id]; delete view.widths[id]; selected.delete(id);
   }
-  // Brings the canvas in line with the shared card list. Cards this user has not
-  // placed yet (for example, ones a teammate just added) land in a row beneath the rest.
   function applyCards(list) {
     let x0 = 0, y1 = -40, slot = 0;
     if (nodes.size) {
@@ -1334,7 +1270,6 @@ function mountCanvas(root, source) {
   const byY = (a, b) => view.positions[a.id].y - view.positions[b.id].y;
   const byX = (a, b) => view.positions[a.id].x - view.positions[b.id].x;
   const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.title.localeCompare(b.title);
-  // columns: [{ label, cards }] -> a position for every card, plus a heading per column.
   function stack(columns, withLabels) {
     const targets = {}, labels = []; let x = 0;
     for (const column of columns) {
@@ -1374,7 +1309,6 @@ function mountCanvas(root, source) {
       commit(store.saveCard(source.id, saved), labelOf(CARD_TYPES, saved.type) + ' added',
         () => { removeCard(saved.id); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
     },
-    // One labelled column per value, in the order the options are defined.
     group(key) {
       const g = groupings()[key];
       if (!g || !cards.size) return;
@@ -1383,7 +1317,6 @@ function mountCanvas(root, source) {
       columns.push({ label: 'Other', cards: all.filter(c => !known.has(g.of(c))).sort(g.sort || byY) });
       applyLayout(stack(columns, true), 'Grouped by ' + g.label);
     },
-    // Earliest deadline first, reading left to right then down; cards with no deadline come last.
     sort() {
       if (!cards.size) return;
       const ordered = [...cards.values()].sort(byDue), perRow = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
@@ -1395,8 +1328,6 @@ function mountCanvas(root, source) {
       }
       applyLayout({ targets }, 'Sorted by deadline');
     },
-    // One column per requirement, with its tasks stacked beneath. A task linked to
-    // several requirements sits under the first; floaters get a final column of their own.
     tidy() {
       if (!cards.size) return;
       const reqs = requirements().sort(byX), placed = new Set();
@@ -1453,7 +1384,6 @@ function mountCanvas(root, source) {
     const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
     if (!g.moved && Math.hypot(dx, dy) < 4) return;
     if (g.kind === 'resize') {
-      // Width is set by hand; height follows the text, so notes always wrap in full.
       g.moved = true;
       const node = nodes.get(g.id), w = Math.round(clamp(g.ow + dx / cam.k, MIN_W, MAX_W));
       node.style.width = w + 'px';
@@ -1537,7 +1467,6 @@ function mountCanvas(root, source) {
   /* ---------- load ---------- */
   (async () => {
     const clear = loaderAfter(viewport, () => el('div', { class: 'canvas-empty', text: 'Loading canvas…' }));
-    // Draw the last known state at once if there is one, then refresh from the server.
     const cached = store.peek(viewKey);
     if (cached) { clear(); show(cached); }
     const startEpoch = epoch;
@@ -1557,11 +1486,9 @@ function mountCanvas(root, source) {
     for (const id of Object.keys(view.positions)) if (!data.cards.some(c => c.id === id)) delete view.positions[id];
     applyCards(data.cards);
     setLabels(view.labels || []);
-    // First visit to a person's canvas: start grouped by status.
     if (byAssignee && fresh && data.cards.length) { const l = stack(STATUSES.map(o => ({ label: o.label, cards: data.cards.filter(c => c.status === o.id).sort(byDue) })), true); Object.assign(view.positions, l.targets); for (const id of nodes.keys()) placeCard(id); setLabels(l.labels); view.camera = null; }
     Object.assign(cam, view.camera || fitView());
     applyCamera();
-    // Card heights shift once web fonts arrive; re-measure so links stay centred.
     document.fonts?.ready.then(() => {
       if (!alive) return;
       for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
@@ -1569,7 +1496,6 @@ function mountCanvas(root, source) {
     });
   }
 
-  // The shared backend has no live push, so pick up teammates' changes periodically.
   const poll = store.remote ? setInterval(async () => {
     if (document.hidden || gesture || anim || pending || document.querySelector('.backdrop')) return;
     const startEpoch = epoch;
@@ -1590,7 +1516,6 @@ function mountCanvas(root, source) {
 return { mountCanvas };
 })();
 const __completed = (() => {
-// Admin-only report: which task was completed on which date. Click a column heading to sort.
 const { store } = __store;
 const { formatDate } = __schema;
 const { el, loaderAfter, run } = __ui;
@@ -1621,7 +1546,6 @@ function mountCompleted(root) {
       if (active) th.setAttribute('aria-sort', sort.dir > 0 ? 'ascending' : 'descending');
       return th;
     }));
-    // Ties fall back to newest completion first, so sorting by assignee reads as a history per person.
     const sorted = [...rows].sort((a, b) => sort.dir * String(a[sort.id]).localeCompare(String(b[sort.id])) || b.completedAt.localeCompare(a.completedAt));
     body.replaceChildren(...sorted.map(r => el('tr', {},
       el('td', { text: (r.completedAt ? formatDate(r.completedAt) : 'Not recorded') + (r.approx && r.completedAt ? ' *' : '') }),
@@ -1651,7 +1575,6 @@ const { el, loaderAfter } = __ui;
 const { mountProjects } = __projects;
 const { mountCanvas } = __canvas;
 const { mountCompleted } = __completed;
-// Lets :active pressed states work in iOS Safari.
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 const app = document.getElementById('app');
@@ -1670,7 +1593,7 @@ const clear = loaderAfter(app, () => el('div', { class: 'canvas-empty', text: 'L
 store.init().then(() => {
   clear();
   nav.onChange(route);
-  route();   // if this throws, the safety net in index.html reports it on the page
+  route();
 }, e => {
   clear();
   app.replaceChildren(el('div', { class: 'canvas-empty', text: 'Project Tree could not load. ' + ((e && e.message) || '') }));

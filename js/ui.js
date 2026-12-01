@@ -221,7 +221,7 @@ export function cardEditor(card, isNew, ctx = {}) {
         else if (f.kind === 'urls') {
           const links = [...inputs[f.id].children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
           const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
-          if (bad) { fail(`Each link needs an address starting with https://. Check “${bad.label || bad.url || 'the empty one'}”.`); return; }
+          if (bad) { fail('Each link needs an address starting with https://. Check “' + (bad.label || bad.url || 'the empty one') + '”.'); return; }
           next[f.id] = formatLinks(links);
         }
         else if (f.kind === 'date') {
