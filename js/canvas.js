@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue } from './schema.js';
-import { el, toast, cardEditor, reducedMotion, loaderAfter, run } from './ui.js';
+import { el, toast, cardEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
+import { todoText } from './report.js';
 import { nav } from './nav.js';
 
 const MIN_W = 180, MAX_W = 640;
@@ -58,6 +59,7 @@ export function mountCanvas(root, source) {
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
+      byAssignee ? null : btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()]) }), '', 'Copy remaining to-dos as text'),
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,

@@ -77,6 +77,27 @@ export function confirmDialog({ title, body, confirmLabel }) {
   });
 }
 
+// Shows text for copying. The Copy button uses the clipboard where the browser allows it;
+// otherwise the text is left selected so Ctrl+C / Cmd+C finishes the job.
+export function textDialog({ title, text }) {
+  const area = el('textarea', { id: 'copy-text', class: 'copy-text', readonly: true, rows: '16', 'aria-label': title });
+  area.value = text;
+  const copy = el('button', { class: 'btn btn-primary', type: 'button', text: 'Copy' });
+  const close = el('button', { class: 'btn', type: 'button', text: 'Close' });
+  const modal = el('div', { class: 'modal modal-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    el('h2', { text: title }), area, el('div', { class: 'modal-actions' }, close, copy));
+  const shut = openModal(modal);
+  copy.addEventListener('click', async () => {
+    area.focus(); area.select();
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { try { ok = document.execCommand('copy'); } catch {} }
+    toast(ok ? 'Copied' : 'Text selected. Press Ctrl+C or Cmd+C to copy.');
+  });
+  close.addEventListener('click', shut);
+  modal.addEventListener('dismiss', shut);
+  copy.focus();
+}
+
 // Project details form built from PROJECT_FIELDS.
 // Resolves {action:'save', project} | {action:'archive'} | null.
 export function projectEditor(project) {

@@ -167,6 +167,9 @@ button, input, select { font: inherit; color: inherit; }
 .modal-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .modal-actions .spacer { flex: 1; }
 
+.modal-wide { width: min(640px, 100%); }
+.copy-text { width: 100%; min-height: 240px; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; white-space: pre-wrap; }
+
 /* Toast */
 .toast {
   position: fixed; z-index: 30; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 68px);

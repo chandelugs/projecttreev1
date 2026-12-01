@@ -3,7 +3,7 @@
 Run after any change to css/ or js/:  python3 build.py"""
 import re, pathlib
 root = pathlib.Path(__file__).parent
-ORDER = ['schema', 'nav', 'ui', 'store', 'projects', 'canvas', 'completed', 'main']  # dependencies first
+ORDER = ['schema', 'nav', 'ui', 'store', 'projects', 'report', 'canvas', 'completed', 'main']  # dependencies first
 
 def module(name):
     src = (root / 'js' / f'{name}.js').read_text()
