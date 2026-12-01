@@ -25,7 +25,7 @@ const clear = loaderAfter(app, () => el('div', { class: 'canvas-empty', text: 'L
 store.init().then(() => {
   clear();
   nav.onChange(route);
-  route();
+  route();   // if this throws, the safety net in index.html reports it on the page
 }, e => {
   clear();
   app.replaceChildren(el('div', { class: 'canvas-empty', text: 'Project Tree could not load. ' + ((e && e.message) || '') }));

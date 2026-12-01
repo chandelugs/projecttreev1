@@ -113,6 +113,7 @@ button, input, select { font: inherit; color: inherit; }
 .viewport.panning { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
 .canvas-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; padding: 24px; text-align: center; }
+.start-error { pointer-events: auto; user-select: text; -webkit-user-select: text; color: var(--ink); max-width: 640px; margin: 0 auto; line-height: 1.5; }
 .canvas-hint { position: absolute; left: var(--gutter-l); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); color: var(--muted); font-size: 12px; pointer-events: none; }
 
 .card { position: absolute; left: 0; top: 0; width: 230px; cursor: grab; }
@@ -277,6 +278,30 @@ select.btn { padding-right: 8px; }
 <body>
 <div id="app"></div>
 <div id="toast" class="toast" role="status"></div>
+<script>
+// Safety net: if the app cannot start, say why on the page instead of leaving it blank.
+(function () {
+  function fail(message) {
+    var app = document.getElementById('app');
+    if (!app || app.querySelector('.screen')) return; // a screen is up; the app handles its own errors
+    app.textContent = '';
+    var box = document.createElement('div');
+    box.className = 'canvas-empty start-error';
+    box.textContent = message;
+    app.appendChild(box);
+  }
+  window.addEventListener('error', function (e) {
+    fail('Project Tree could not start. Error: ' + e.message + ' (line ' + e.lineno + ')');
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    fail('Project Tree could not start. Error: ' + ((e.reason && e.reason.message) || e.reason));
+  });
+  setTimeout(function () {
+    var app = document.getElementById('app');
+    if (app && !app.querySelector('.screen') && !app.querySelector('.start-error')) fail('Project Tree is still waiting for the server after 20 seconds. Reload the page; if this keeps happening, the server is not answering.');
+  }, 20000);
+})();
+</script>
 <script>
 (() => {
 'use strict';
@@ -1645,7 +1670,7 @@ const clear = loaderAfter(app, () => el('div', { class: 'canvas-empty', text: 'L
 store.init().then(() => {
   clear();
   nav.onChange(route);
-  route();
+  route();   // if this throws, the safety net in index.html reports it on the page
 }, e => {
   clear();
   app.replaceChildren(el('div', { class: 'canvas-empty', text: 'Project Tree could not load. ' + ((e && e.message) || '') }));

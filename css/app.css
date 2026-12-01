@@ -106,6 +106,7 @@ button, input, select { font: inherit; color: inherit; }
 .viewport.panning { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
 .canvas-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; padding: 24px; text-align: center; }
+.start-error { pointer-events: auto; user-select: text; -webkit-user-select: text; color: var(--ink); max-width: 640px; margin: 0 auto; line-height: 1.5; }
 .canvas-hint { position: absolute; left: var(--gutter-l); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); color: var(--muted); font-size: 12px; pointer-events: none; }
 
 .card { position: absolute; left: 0; top: 0; width: 230px; cursor: grab; }
