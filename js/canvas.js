@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue } from './schema.js';
+import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { nav } from './nav.js';
@@ -165,6 +165,10 @@ export function mountCanvas(root, source) {
     }
     node.dataset.type = card.type;
     node.dataset.status = card.status;
+    node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
+    const links = parseLinks(card.links);
+    const linkList = links.length ? el('div', { class: 'card-links' }, ...links.map(l =>
+      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.replace(/^https:\/\//, '').slice(0, 40) }))) : null;
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
@@ -172,10 +176,10 @@ export function mountCanvas(root, source) {
     if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
     node.replaceChildren(el('div', { class: 'card-body' },
       el('div', { class: 'card-top' },
-        el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : labelOf(CARD_TYPES, card.type) }),
+        el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
       el('div', { class: 'card-title', text: card.title }), meta,
-      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null),
+      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null, linkList),
       el('div', { class: 'card-resize', title: 'Drag to resize' }));
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
@@ -240,7 +244,7 @@ export function mountCanvas(root, source) {
   async function editCard(id) {
     const card = cards.get(id);
     if (!card) return;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate, hideLinks: byAssignee });
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee });
     if (!result || !alive) return;
     if (result.action === 'delete') {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
@@ -252,6 +256,7 @@ export function mountCanvas(root, source) {
       return;
     }
     const saved = { ...result.card, projectId: card.projectId };
+    if (card.kind) saved.kind = card.kind;
     if (card.projectName) saved.projectName = card.projectName;
     const pos = view.positions[id];
     const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
@@ -380,7 +385,7 @@ export function mountCanvas(root, source) {
     viewport.classList.remove('panning');
   }
   viewport.addEventListener('pointerdown', e => {
-    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest('button, a') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     stopAnim();

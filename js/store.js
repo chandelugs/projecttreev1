@@ -62,7 +62,7 @@ const remoteStore = {
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v6';
+const KEY = 'projecttree.v7';
 let db = null;
 const uid = newId;
 function load() {
@@ -76,6 +76,7 @@ function seed() {
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
+      { id: 'd1', type: 'requirement', kind: 'documentation', title: 'Documentation', status: 'doing', assignee: 'Chan Leong', due: '', priority: '', requirements: [], notes: '', links: 'Drive folder | https://drive.google.com/\nSlack thread | https://slack.com/', completedAt: '' },
       c('r1', 'requirement', 'Colour range confirmed', 'doing', 'Cindy', '2026-12-18', 'high'),
       c('r2', 'requirement', 'Buckle drawing approved', 'todo', 'Reynard', '2027-01-08', 'medium'),
       c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Alexis', '2026-11-20', 'medium', ['r1']),
@@ -85,7 +86,7 @@ function seed() {
       c('t5', 'task', 'Photograph samples for management review', 'todo', 'Cindy', '', ''),
     ] },
     views: { [pid]: { camera: null, positions: {
-      r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
+      d1: { x: 940, y: 0 }, r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
       t1: { x: -20, y: 190 }, t2: { x: 240, y: 190 }, t3: { x: 620, y: 190 }, t4: { x: 330, y: 380 }, t5: { x: 940, y: 300 },
     } } },
   };
@@ -105,7 +106,9 @@ const localStore = {
   },
   async createProject(name) {
     const p = { id: uid(), name, createdAt: Date.now() };
-    db.projects.push(p); db.cards[p.id] = []; persist();
+    db.projects.push(p);
+    db.cards[p.id] = [{ id: uid(), type: 'requirement', kind: 'documentation', title: 'Documentation', status: 'todo', assignee: '', due: '', priority: '', requirements: [], notes: '', links: '', completedAt: '' }];
+    persist();
     return p;
   },
   async deleteProject(id) {
@@ -130,6 +133,7 @@ const localStore = {
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
+    card.kind = before ? before.kind || '' : '';
     // Record the day a card first reaches Done; clear it if the card is reopened.
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
     if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
@@ -137,6 +141,7 @@ const localStore = {
     return { ...card };
   },
   async deleteCard(pid, id) {
+    if ((db.cards[pid] || []).some(c => c.id === id && c.kind === 'documentation')) throw new Error('The Documentation card cannot be deleted.');
     db.cards[pid] = (db.cards[pid] || []).filter(c => c.id !== id);
     for (const c of db.cards[pid]) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
     const v = db.views[pid]; if (v) delete v.positions[id];

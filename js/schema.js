@@ -45,6 +45,8 @@ export const FIELDS = [
   { id: 'due', label: 'Due date', kind: 'date' },
   { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
+  // Clickable links (a Drive folder, a Slack thread). Stored as one "Name | https://…" per line.
+  { id: 'links', label: 'Links', kind: 'urls', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -70,7 +72,7 @@ export function summarise(cards) {
   const today = todayISO();
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
   for (const c of cards) {
-    s[c.type] = (s[c.type] || 0) + 1;
+    if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
     if (isOverdue(c, today)) s.overdue++;
@@ -89,6 +91,18 @@ export function parseDate(text) {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
+// Every project gets one Documentation card: a requirement in every respect except that it
+// stands for a company process, cannot be deleted, and is left out of the requirement count.
+export const isDocumentation = card => card.type === 'requirement' && card.kind === 'documentation';
+// Links text <-> list. Only https:// addresses are kept, so a link can never run anything.
+export function parseLinks(text) {
+  return String(text || '').split('\n').map(line => {
+    const i = line.lastIndexOf('|');
+    const url = (i >= 0 ? line.slice(i + 1) : line).trim(), label = i >= 0 ? line.slice(0, i).trim() : '';
+    return { label, url };
+  }).filter(l => /^https:\/\/\S+$/.test(l.url));
+}
+export const formatLinks = links => links.map(l => (l.label ? l.label.replace(/[|\n]/g, ' ').trim() + ' | ' : '') + l.url).join('\n');
 export const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label || '';
 export function formatDate(iso) {
   if (!iso) return '';

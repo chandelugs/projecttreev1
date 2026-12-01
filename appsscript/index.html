@@ -9,7 +9,7 @@
    the canvas screen is a slim top bar over an endless surface of cards. */
 :root {
   --bg: #f2f4f7; --surface: #ffffff; --canvas: #e8ebf0; --ink: #18212f; --muted: #5b6676;
-  --line: #d6dbe3; --link: #98a2b2; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
+  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
   --st-todo: #7a8494; --st-doing: #2f6fde; --st-done: #2a8c5c; --st-flagged: #d64a3a;
   --shadow: 0 1px 2px rgba(24,33,47,.08), 0 6px 18px rgba(24,33,47,.08);
   --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
@@ -22,7 +22,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-    --line: #2d3542; --link: #56617a; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
     --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
     color-scheme: dark;
@@ -30,7 +30,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-  --line: #2d3542; --link: #56617a; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
   --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -133,6 +133,15 @@ button, input, select { font: inherit; color: inherit; }
 .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-type { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .card[data-type="requirement"] .card-type { color: var(--on-accent); background: var(--accent); padding: 2px 7px; border-radius: 4px; }
+.card[data-kind="documentation"] .card-type { background: var(--doc); color: var(--surface); }
+.card[data-kind="documentation"] .card-body { border-style: dashed; border-left-style: solid; }
+.card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; border-top: 1px solid var(--line); padding-top: 7px; }
+.card-link { font-size: 13px; font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
+.card-link:hover { text-decoration-thickness: 2px; }
+.url-rows { display: flex; flex-direction: column; gap: 6px; }
+.url-row { display: flex; gap: 6px; align-items: center; }
+.url-row .url-label { flex: 1 1 35%; } .url-row .url-address { flex: 2 1 65%; }
+.add-link { align-self: flex-start; min-height: 32px; font-size: 13px; }
 .card-edit { min-height: 26px; padding: 0 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; transition: transform 120ms ease-out; }
 .card-edit:hover { color: var(--ink); border-color: var(--muted); }
 .card-edit:active { transform: scale(.94); }
@@ -319,6 +328,8 @@ const FIELDS = [
   { id: 'due', label: 'Due date', kind: 'date' },
   { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
+  // Clickable links (a Drive folder, a Slack thread). Stored as one "Name | https://…" per line.
+  { id: 'links', label: 'Links', kind: 'urls', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -344,7 +355,7 @@ function summarise(cards) {
   const today = todayISO();
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
   for (const c of cards) {
-    s[c.type] = (s[c.type] || 0) + 1;
+    if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
     if (isOverdue(c, today)) s.overdue++;
@@ -363,6 +374,18 @@ function parseDate(text) {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
+// Every project gets one Documentation card: a requirement in every respect except that it
+// stands for a company process, cannot be deleted, and is left out of the requirement count.
+const isDocumentation = card => card.type === 'requirement' && card.kind === 'documentation';
+// Links text <-> list. Only https:// addresses are kept, so a link can never run anything.
+function parseLinks(text) {
+  return String(text || '').split('\n').map(line => {
+    const i = line.lastIndexOf('|');
+    const url = (i >= 0 ? line.slice(i + 1) : line).trim(), label = i >= 0 ? line.slice(0, i).trim() : '';
+    return { label, url };
+  }).filter(l => /^https:\/\/\S+$/.test(l.url));
+}
+const formatLinks = links => links.map(l => (l.label ? l.label.replace(/[|\n]/g, ' ').trim() + ' | ' : '') + l.url).join('\n');
 const labelOf = (options, id) => (options.find(o => o.id === id) || {}).label || '';
 function formatDate(iso) {
   if (!iso) return '';
@@ -370,7 +393,7 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __nav = (() => {
 // Screen routing. On a normal site the route lives in the URL hash so a reload
@@ -388,7 +411,7 @@ const nav = {
 return { nav };
 })();
 const __ui = (() => {
-const { FIELDS, PROJECT_FIELDS, formatDate, parseDate } = __schema;
+const { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation } = __schema;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function el(tag, props = {}, ...children) {
@@ -553,6 +576,23 @@ function cardEditor(card, isNew, ctx = {}) {
         }
         inputs[f.id] = list;
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
+      } else if (f.kind === 'urls') {
+        // One row per link: a name and an https:// address.
+        const rows = el('div', { class: 'url-rows' });
+        const addRow = (link = { label: '', url: '' }) => {
+          const n = rows.children.length + '-' + Date.now();
+          const label = el('input', { type: 'text', id: id + '-label-' + n, class: 'url-label', placeholder: 'Name, e.g. Drive folder', 'aria-label': 'Link name', autocomplete: 'off' });
+          const url = el('input', { type: 'url', id: id + '-url-' + n, class: 'url-address', placeholder: 'https://…', 'aria-label': 'Link address', autocomplete: 'off' });
+          label.value = link.label; url.value = link.url;
+          const row = el('div', { class: 'url-row' }, label, url);
+          row.append(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Remove', 'aria-label': 'Remove this link', onclick: () => row.remove() }));
+          rows.append(row);
+          return label;
+        };
+        parseLinks(card[f.id]).forEach(addRow);
+        inputs[f.id] = rows;
+        wrap.append(el('span', { class: 'field-label', text: f.label }), rows,
+          el('button', { class: 'btn add-link', type: 'button', text: 'Add link', onclick: () => addRow().focus() }));
       } else {
         let input;
         if (f.kind === 'select') {
@@ -575,7 +615,7 @@ function cardEditor(card, isNew, ctx = {}) {
       }
       grid.append(wrap);
     }
-    const typeLabel = (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
+    const typeLabel = isDocumentation(card) ? 'Documentation' : (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
     const heading = (isNew ? 'New ' : 'Edit ') + typeLabel.toLowerCase();
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
@@ -590,6 +630,12 @@ function cardEditor(card, isNew, ctx = {}) {
       const next = { ...card };
       for (const f of fields) {
         if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
+        else if (f.kind === 'urls') {
+          const links = [...inputs[f.id].children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
+          const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
+          if (bad) { fail(`Each link needs an address starting with https://. Check “${bad.label || bad.url || 'the empty one'}”.`); return; }
+          next[f.id] = formatLinks(links);
+        }
         else if (f.kind === 'date') {
           const iso = parseDate(inputs[f.id].value);
           if (iso === null) { fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); inputs[f.id].focus(); return; }
@@ -676,7 +722,7 @@ const remoteStore = {
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v6';
+const KEY = 'projecttree.v7';
 let db = null;
 const uid = newId;
 function load() {
@@ -690,6 +736,7 @@ function seed() {
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
+      { id: 'd1', type: 'requirement', kind: 'documentation', title: 'Documentation', status: 'doing', assignee: 'Chan Leong', due: '', priority: '', requirements: [], notes: '', links: 'Drive folder | https://drive.google.com/\nSlack thread | https://slack.com/', completedAt: '' },
       c('r1', 'requirement', 'Colour range confirmed', 'doing', 'Cindy', '2026-12-18', 'high'),
       c('r2', 'requirement', 'Buckle drawing approved', 'todo', 'Reynard', '2027-01-08', 'medium'),
       c('t1', 'task', 'Request leather swatches from tannery', 'done', 'Alexis', '2026-11-20', 'medium', ['r1']),
@@ -699,7 +746,7 @@ function seed() {
       c('t5', 'task', 'Photograph samples for management review', 'todo', 'Cindy', '', ''),
     ] },
     views: { [pid]: { camera: null, positions: {
-      r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
+      d1: { x: 940, y: 0 }, r1: { x: 0, y: 0 }, r2: { x: 620, y: 0 },
       t1: { x: -20, y: 190 }, t2: { x: 240, y: 190 }, t3: { x: 620, y: 190 }, t4: { x: 330, y: 380 }, t5: { x: 940, y: 300 },
     } } },
   };
@@ -719,7 +766,9 @@ const localStore = {
   },
   async createProject(name) {
     const p = { id: uid(), name, createdAt: Date.now() };
-    db.projects.push(p); db.cards[p.id] = []; persist();
+    db.projects.push(p);
+    db.cards[p.id] = [{ id: uid(), type: 'requirement', kind: 'documentation', title: 'Documentation', status: 'todo', assignee: '', due: '', priority: '', requirements: [], notes: '', links: '', completedAt: '' }];
+    persist();
     return p;
   },
   async deleteProject(id) {
@@ -744,6 +793,7 @@ const localStore = {
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
+    card.kind = before ? before.kind || '' : '';
     // Record the day a card first reaches Done; clear it if the card is reopened.
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
     if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
@@ -751,6 +801,7 @@ const localStore = {
     return { ...card };
   },
   async deleteCard(pid, id) {
+    if ((db.cards[pid] || []).some(c => c.id === id && c.kind === 'documentation')) throw new Error('The Documentation card cannot be deleted.');
     db.cards[pid] = (db.cards[pid] || []).filter(c => c.id !== id);
     for (const c of db.cards[pid]) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
     const v = db.views[pid]; if (v) delete v.positions[id];
@@ -967,7 +1018,7 @@ return { todoText };
 })();
 const __canvas = (() => {
 const { store } = __store;
-const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue } = __schema;
+const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { nav } = __nav;
@@ -1132,6 +1183,10 @@ function mountCanvas(root, source) {
     }
     node.dataset.type = card.type;
     node.dataset.status = card.status;
+    node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
+    const links = parseLinks(card.links);
+    const linkList = links.length ? el('div', { class: 'card-links' }, ...links.map(l =>
+      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.replace(/^https:\/\//, '').slice(0, 40) }))) : null;
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
@@ -1139,10 +1194,10 @@ function mountCanvas(root, source) {
     if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
     node.replaceChildren(el('div', { class: 'card-body' },
       el('div', { class: 'card-top' },
-        el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : labelOf(CARD_TYPES, card.type) }),
+        el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
       el('div', { class: 'card-title', text: card.title }), meta,
-      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null),
+      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null, linkList),
       el('div', { class: 'card-resize', title: 'Drag to resize' }));
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
@@ -1207,7 +1262,7 @@ function mountCanvas(root, source) {
   async function editCard(id) {
     const card = cards.get(id);
     if (!card) return;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate, hideLinks: byAssignee });
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee });
     if (!result || !alive) return;
     if (result.action === 'delete') {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
@@ -1219,6 +1274,7 @@ function mountCanvas(root, source) {
       return;
     }
     const saved = { ...result.card, projectId: card.projectId };
+    if (card.kind) saved.kind = card.kind;
     if (card.projectName) saved.projectName = card.projectName;
     const pos = view.positions[id];
     const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
@@ -1347,7 +1403,7 @@ function mountCanvas(root, source) {
     viewport.classList.remove('panning');
   }
   viewport.addEventListener('pointerdown', e => {
-    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest('button, a') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     stopAnim();

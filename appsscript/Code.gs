@@ -10,7 +10,7 @@
  */
 const TABS = {
   Projects: ['id', 'name', 'description', 'archived', 'critical', 'createdAt', 'createdBy'],
-  Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'notes', 'completedAt', 'updatedAt', 'updatedBy'],
+  Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'notes', 'links', 'kind', 'completedAt', 'updatedAt', 'updatedBy'],
   Views: ['email', 'projectId', 'view', 'updatedAt'],
   People: ['email', 'canCreate', 'admin', 'firstSeen'],
   Log: ['when', 'who', 'projectId', 'project', 'cardId', 'card', 'action', 'field', 'from', 'to'],
@@ -112,7 +112,7 @@ const LOG_LABELS = {
   status: { todo: 'To do', doing: 'Doing', done: 'Done', flagged: 'Flagged' },
   priority: { low: 'Low', medium: 'Medium', high: 'High' },
 };
-const LOG_FIELDS = { title: 'Title', status: 'Status', assignee: 'Assignee', due: 'Due date', priority: 'Priority', notes: 'Notes',
+const LOG_FIELDS = { title: 'Title', status: 'Status', assignee: 'Assignee', due: 'Due date', priority: 'Priority', notes: 'Notes', links: 'Links',
   requirements: 'Linked requirements', name: 'Project name', description: 'Description', notionId: 'Project ID', archived: 'Archived', critical: 'Critical' };
 function bool_(v) { return v === true || String(v).toLowerCase() === 'true'; }
 // A value as a person would read it: labels for statuses, DD/MM/YYYY for dates, Yes/No for ticks.
@@ -170,7 +170,7 @@ function toCard_(r) {
 function summarise_(cards, today) {
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
   cards.forEach(function (c) {
-    s[c.type] = (s[c.type] || 0) + 1;
+    if (!(c.type === 'requirement' && c.kind === 'documentation')) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') return;
     if (c.due && c.due < today) s.overdue++;
@@ -203,9 +203,64 @@ function createProject(name) {
   return locked_(function () {
     const p = { id: Utilities.getUuid().slice(0, 8), name: name, createdAt: new Date(), createdBy: me.email };
     write_(table_('Projects'), p);
-    log_(me, [{ projectId: p.id, project: p.name, action: 'Project created' }]);
+    const doc = documentationCard_(p.id, me);
+    write_(table_('Cards'), doc);
+    log_(me, [{ projectId: p.id, project: p.name, action: 'Project created' },
+      { projectId: p.id, project: p.name, cardId: doc.id, card: doc.title, action: 'Card added', to: 'documentation · To do' }]);
     return { id: p.id, name: p.name };
   });
+}
+
+// Every project carries one Documentation card: a requirement marked kind = documentation.
+function documentationCard_(pid, me) {
+  return { id: Utilities.getUuid().slice(0, 8), projectId: pid, type: 'requirement', kind: 'documentation', title: 'Documentation',
+    requirements: '', status: 'todo', updatedAt: new Date(), updatedBy: me.email };
+}
+// Keeps only "Name | https://…" lines, so a stored link can never be anything but a web address.
+function cleanLinks_(text) {
+  return String(text || '').split('\n').map(function (line) {
+    const i = line.lastIndexOf('|');
+    const url = (i >= 0 ? line.slice(i + 1) : line).trim(), label = i >= 0 ? line.slice(0, i).trim() : '';
+    return /^https:\/\/\S+$/.test(url) ? (label ? label + ' | ' : '') + url : '';
+  }).filter(String).join('\n');
+}
+
+// One-time: run from the editor (choose backfillDocumentation, then Run). Gives every project,
+// archived ones included, its Documentation card. A requirement already titled "Documentation"
+// is converted in place and otherwise left as it is; projects without one get a new card.
+function backfillDocumentation() {
+  const me = me_();
+  need_(me.admin, 'Only an admin can run this.');
+  return locked_(function () {
+    let converted = 0, added = 0, already = 0;
+    const entries = [];
+    table_('Projects').rows.forEach(function (p) {
+      const t = table_('Cards');
+      const mine = t.rows.filter(function (r) { return r.projectId === p.id && r.type === 'requirement'; });
+      if (mine.some(function (r) { return r.kind === 'documentation'; })) { already++; return; }
+      const match = mine.filter(function (r) { return String(r.title).trim().toLowerCase() === 'documentation'; })[0];
+      if (match) {
+        setCell_(t, match._row, 'kind', 'documentation');
+        converted++;
+        entries.push({ projectId: p.id, project: p.name, cardId: match.id, card: match.title, action: 'Card changed', field: 'kind', from: 'requirement', to: 'documentation' });
+      } else {
+        const doc = documentationCard_(p.id, me);
+        write_(t, doc);
+        added++;
+        entries.push({ projectId: p.id, project: p.name, cardId: doc.id, card: doc.title, action: 'Card added', to: 'documentation · To do' });
+      }
+    });
+    log_(me, entries);
+    const message = 'Documentation cards: ' + added + ' added, ' + converted + ' converted, ' + already + ' already in place.';
+    Logger.log(message);
+    return message;
+  });
+}
+// Sets one cell by column name, adding the column if the Sheet does not have it yet.
+function setCell_(t, rowNumber, key, value) {
+  let col = t.headers.indexOf(key);
+  if (col < 0) { t.headers.push(key); col = t.headers.length - 1; t.sh.getRange(1, col + 1).setValue(key); }
+  t.sh.getRange(rowNumber, col + 1).setValue(value);
 }
 
 function archived_(p) { return p.archived === true || String(p.archived).toLowerCase() === 'true'; }
@@ -301,6 +356,8 @@ function saveCard(pid, card) {
     Object.keys(card).forEach(function (k) { if (k !== '_row' && k !== 'projectName') row[k] = card[k]; });
     row.id = existing ? existing.id : (/^[a-z0-9]{8,16}$/.test(String(card.id || '')) ? card.id : Utilities.getUuid().slice(0, 8));
     row.type = existing ? existing.type : card.type;
+    row.kind = existing ? existing.kind || '' : '';   // only the server creates Documentation cards
+    row.links = cleanLinks_(card.links);
     row.projectId = pid;
     row.requirements = (card.type === 'task' && card.requirements ? card.requirements : []).join(',');
     // Record the day a card first reaches Done; clear it if the card is reopened.
@@ -323,7 +380,7 @@ function saveCard(pid, card) {
       entries.push({ projectId: pid, project: project.name, cardId: row.id, card: row.title, action: 'Card added', to: parts.filter(String).join(' · ') });
     } else {
       Object.keys(row).forEach(function (k) {
-        if (['_row', 'id', 'projectId', 'type', 'updatedAt', 'updatedBy', 'completedAt'].indexOf(k) >= 0) return;
+        if (['_row', 'id', 'projectId', 'type', 'kind', 'updatedAt', 'updatedBy', 'completedAt'].indexOf(k) >= 0) return;
         const from = read(k, existing[k]), to = read(k, row[k]);
         if (from !== to) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: k, from: from, to: to });
       });
@@ -356,6 +413,7 @@ function deleteCard(pid, id) {
     let t = table_('Cards');
     const project = table_('Projects').rows.filter(function (r) { return r.id === pid; })[0] || { name: '' };
     const gone = t.rows.filter(function (r) { return r.id === id && r.projectId === pid; })[0];
+    need_(!(gone && gone.kind === 'documentation'), 'The Documentation card cannot be deleted.');
     const entries = gone ? [{ projectId: pid, project: project.name, cardId: id, card: gone.title, action: 'Card deleted', from: gone.type }] : [];
     // Unlink it from any task first; those tasks stay on the canvas as floaters.
     t.rows.forEach(function (r) {

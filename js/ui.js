@@ -1,4 +1,4 @@
-import { FIELDS, PROJECT_FIELDS, formatDate, parseDate } from './schema.js';
+import { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation } from './schema.js';
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -164,6 +164,23 @@ export function cardEditor(card, isNew, ctx = {}) {
         }
         inputs[f.id] = list;
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
+      } else if (f.kind === 'urls') {
+        // One row per link: a name and an https:// address.
+        const rows = el('div', { class: 'url-rows' });
+        const addRow = (link = { label: '', url: '' }) => {
+          const n = rows.children.length + '-' + Date.now();
+          const label = el('input', { type: 'text', id: id + '-label-' + n, class: 'url-label', placeholder: 'Name, e.g. Drive folder', 'aria-label': 'Link name', autocomplete: 'off' });
+          const url = el('input', { type: 'url', id: id + '-url-' + n, class: 'url-address', placeholder: 'https://…', 'aria-label': 'Link address', autocomplete: 'off' });
+          label.value = link.label; url.value = link.url;
+          const row = el('div', { class: 'url-row' }, label, url);
+          row.append(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Remove', 'aria-label': 'Remove this link', onclick: () => row.remove() }));
+          rows.append(row);
+          return label;
+        };
+        parseLinks(card[f.id]).forEach(addRow);
+        inputs[f.id] = rows;
+        wrap.append(el('span', { class: 'field-label', text: f.label }), rows,
+          el('button', { class: 'btn add-link', type: 'button', text: 'Add link', onclick: () => addRow().focus() }));
       } else {
         let input;
         if (f.kind === 'select') {
@@ -186,7 +203,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       }
       grid.append(wrap);
     }
-    const typeLabel = (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
+    const typeLabel = isDocumentation(card) ? 'Documentation' : (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
     const heading = (isNew ? 'New ' : 'Edit ') + typeLabel.toLowerCase();
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
@@ -201,6 +218,12 @@ export function cardEditor(card, isNew, ctx = {}) {
       const next = { ...card };
       for (const f of fields) {
         if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
+        else if (f.kind === 'urls') {
+          const links = [...inputs[f.id].children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
+          const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
+          if (bad) { fail(`Each link needs an address starting with https://. Check “${bad.label || bad.url || 'the empty one'}”.`); return; }
+          next[f.id] = formatLinks(links);
+        }
         else if (f.kind === 'date') {
           const iso = parseDate(inputs[f.id].value);
           if (iso === null) { fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); inputs[f.id].focus(); return; }
