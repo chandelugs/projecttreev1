@@ -205,7 +205,17 @@ select.btn { padding-right: 8px; }
 .critical-toggle[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 .project-id { font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-desc { color: var(--muted); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.project-row .btn { align-self: center; }
+.project-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+/* Board: shown when the projects page is grouped. One column per group; scrolls sideways if they do not all fit. */
+.projects-inner.wide { max-width: 1760px; }
+.projects-inner.wide .new-project, .projects-inner.wide .filter-row { max-width: 720px; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 340px); gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 10px; }
+.group-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.group-col .group-title { margin: 0; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+.group-col .critical-title { border-color: var(--danger); }
+.board .project-row { flex-direction: column; align-items: stretch; gap: 2px; }
+.board .project-actions { justify-content: flex-end; gap: 2px; }
+.board .project-actions .btn { min-height: 26px; padding: 0 8px; font-size: 12px; }
 .archive-toggle { align-self: flex-start; color: var(--muted); font-size: 13px; min-height: 36px; }
 .archived .project-open { background: transparent; border-style: dashed; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -645,7 +655,13 @@ const remoteStore = {
   peek(key) { return cache.loads[key] ? JSON.parse(JSON.stringify(cache.loads[key])) : null; },
   newId,
   async createProject(name) { return call('createProject', name); },
-  async updateProject(id, patch) { return call('updateProject', id, patch); },
+  async updateProject(id, patch) {
+    const done = await call('updateProject', id, patch);
+    // Keep the last known copies in step, so other screens show the change at once.
+    if (cache.projects) cache.projects = cache.projects.map(p => (p.id === id ? { ...p, ...patch } : p));
+    if (cache.loads[id] && patch.name) cache.loads[id].project.name = patch.name;
+    return done;
+  },
   async deleteProject(id) { delete cache.loads[id]; return call('deleteProject', id); },
   async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
@@ -784,7 +800,7 @@ function mountProjects(root) {
   groupSelect.addEventListener('change', () => { groupBy = groupSelect.value; try { localStorage.setItem('projecttree.groupBy', groupBy); } catch {} render(current); });
   const searchRow = el('div', { class: 'filter-row' },
     el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), groupSelect);
-  const groupsBox = el('div', { class: 'stack', id: 'project-groups' });
+  const groupsBox = el('div', { class: 'board', id: 'project-groups' });
   const criticalTitle = el('h3', { class: 'group-title critical-title', text: 'Critical', hidden: true });
   const criticalList = el('ul', { class: 'project-list', id: 'critical-projects' });
   const otherTitle = el('h3', { class: 'group-title', text: 'Other projects', hidden: true });
@@ -793,14 +809,15 @@ function mountProjects(root) {
     onclick: () => { showArchive = !showArchive; render(current); } });
   const archiveList = el('ul', { class: 'project-list archived', id: 'archived-projects' });
   archiveToggle.setAttribute('aria-controls', 'archived-projects');
-  const screen = el('div', { class: 'screen projects' },
-    el('div', { class: 'projects-inner' },
+  const inner = el('div', { class: 'projects-inner' });
+  const screen = el('div', { class: 'screen projects' }, inner);
+  inner.append(
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
-        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }))) : null));
+        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }))) : null);
   root.replaceChildren(screen);
   let current = [];
 
@@ -831,7 +848,7 @@ function mountProjects(root) {
     if (admin && p.archived) actions.push(
       el('button', { class: 'btn', type: 'button', text: 'Restore', 'aria-label': 'Restore ' + p.name, onclick: () => change(p, { archived: false }, 'Project restored') }),
       el('button', { class: 'btn btn-quiet btn-danger', type: 'button', text: 'Delete', 'aria-label': 'Delete ' + p.name, onclick: () => remove(p) }));
-    return el('li', { class: 'project-row' }, open, ...actions);
+    return el('li', { class: 'project-row' }, open, actions.length ? el('div', { class: 'project-actions' }, ...actions) : null);
   }
   function render(projects) {
     current = projects;
@@ -841,22 +858,26 @@ function mountProjects(root) {
     searchRow.hidden = projects.length === 0;
     // Critical projects are listed first, under their own heading, so they are the first thing checked.
     const critical = active.filter(p => flag(p.critical)), others = active.filter(p => !flag(p.critical));
-    criticalTitle.hidden = otherTitle.hidden = !critical.length;
-    criticalList.replaceChildren(...critical.map(row));
-    criticalList.hidden = !critical.length;
-    // With a grouping chosen, the remaining projects are split under one heading per value,
-    // in the order the options are defined, with projects that have no value last.
+    // With a grouping chosen, the page widens into a board: one column per value, in the order
+    // the options are defined, projects with no value last, and Critical pinned as the first column.
     const field = PROJECT_FIELDS.find(f => f.id === groupBy);
-    const grouped = !!field && others.length > 0;
+    const grouped = !!field && active.length > 0;
+    inner.classList.toggle('wide', grouped);
+    criticalTitle.hidden = grouped || !critical.length;
+    otherTitle.hidden = !critical.length;
+    criticalList.replaceChildren(...(grouped ? [] : critical.map(row)));
+    criticalList.hidden = grouped || !critical.length;
     groupsBox.replaceChildren();
     groupsBox.hidden = !grouped;
     if (grouped) {
+      const column = (heading, members, cls = '') => el('div', { class: 'group-col' },
+        el('h3', { class: 'group-title ' + cls, text: `${heading} · ${members.length}` }), el('ul', { class: 'project-list' }, ...members.map(row)));
+      if (critical.length) groupsBox.append(column('Critical', critical, 'critical-title'));
       const known = field.options.map(o => o.id);
       const extra = [...new Set(others.map(p => p[groupBy]).filter(v => v && !known.includes(v)))];
       for (const value of [...known, ...extra, '']) {
         const members = others.filter(p => (p[groupBy] || '') === value);
-        if (!members.length) continue;
-        groupsBox.append(el('h3', { class: 'group-title', text: `${value || field.optional} · ${members.length}` }), el('ul', { class: 'project-list' }, ...members.map(row)));
+        if (members.length) groupsBox.append(column(value || field.optional, members));
       }
     }
     list.replaceChildren(...(grouped ? [] : others.map(row)));
@@ -947,7 +968,7 @@ return { todoText };
 const __canvas = (() => {
 const { store } = __store;
 const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue } = __schema;
-const { el, toast, cardEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
+const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { nav } = __nav;
 const MIN_W = 180, MAX_W = 640;
@@ -1002,6 +1023,7 @@ function mountCanvas(root, source) {
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       title,
+      store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
@@ -1017,6 +1039,20 @@ function mountCanvas(root, source) {
         btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards'))),
     viewport);
   root.replaceChildren(screen);
+
+  // Same dialog as on the projects page: name, category, owner, ID, description, and Archive.
+  async function editProject() {
+    const all = store.peekProjects() || await run(store.listProjects());
+    const p = all && all.find(x => x.id === source.id);
+    if (!p || !alive) return;
+    const result = await projectEditor(p);
+    if (!result || !alive) return;
+    if (result.action === 'archive') {
+      if (await run(store.updateProject(p.id, { archived: true }))) { toast('Project archived'); nav.go('projects'); }
+      return;
+    }
+    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; toast('Project saved'); }
+  }
 
   /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
   function applyCamera() {

@@ -198,7 +198,17 @@ select.btn { padding-right: 8px; }
 .critical-toggle[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 .project-id { font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-desc { color: var(--muted); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.project-row .btn { align-self: center; }
+.project-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+/* Board: shown when the projects page is grouped. One column per group; scrolls sideways if they do not all fit. */
+.projects-inner.wide { max-width: 1760px; }
+.projects-inner.wide .new-project, .projects-inner.wide .filter-row { max-width: 720px; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 340px); gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 10px; }
+.group-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.group-col .group-title { margin: 0; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+.group-col .critical-title { border-color: var(--danger); }
+.board .project-row { flex-direction: column; align-items: stretch; gap: 2px; }
+.board .project-actions { justify-content: flex-end; gap: 2px; }
+.board .project-actions .btn { min-height: 26px; padding: 0 8px; font-size: 12px; }
 .archive-toggle { align-self: flex-start; color: var(--muted); font-size: 13px; min-height: 36px; }
 .archived .project-open { background: transparent; border-style: dashed; }
 .stack { display: flex; flex-direction: column; gap: 12px; }

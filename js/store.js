@@ -41,7 +41,13 @@ const remoteStore = {
   peek(key) { return cache.loads[key] ? JSON.parse(JSON.stringify(cache.loads[key])) : null; },
   newId,
   async createProject(name) { return call('createProject', name); },
-  async updateProject(id, patch) { return call('updateProject', id, patch); },
+  async updateProject(id, patch) {
+    const done = await call('updateProject', id, patch);
+    // Keep the last known copies in step, so other screens show the change at once.
+    if (cache.projects) cache.projects = cache.projects.map(p => (p.id === id ? { ...p, ...patch } : p));
+    if (cache.loads[id] && patch.name) cache.loads[id].project.name = patch.name;
+    return done;
+  },
   async deleteProject(id) { delete cache.loads[id]; return call('deleteProject', id); },
   async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },

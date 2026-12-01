@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue } from './schema.js';
-import { el, toast, cardEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
+import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { nav } from './nav.js';
 
@@ -56,6 +56,7 @@ export function mountCanvas(root, source) {
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       title,
+      store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
@@ -71,6 +72,20 @@ export function mountCanvas(root, source) {
         btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards'))),
     viewport);
   root.replaceChildren(screen);
+
+  // Same dialog as on the projects page: name, category, owner, ID, description, and Archive.
+  async function editProject() {
+    const all = store.peekProjects() || await run(store.listProjects());
+    const p = all && all.find(x => x.id === source.id);
+    if (!p || !alive) return;
+    const result = await projectEditor(p);
+    if (!result || !alive) return;
+    if (result.action === 'archive') {
+      if (await run(store.updateProject(p.id, { archived: true }))) { toast('Project archived'); nav.go('projects'); }
+      return;
+    }
+    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; toast('Project saved'); }
+  }
 
   /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
   function applyCamera() {
