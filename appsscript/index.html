@@ -222,6 +222,26 @@ select.btn { padding-right: 8px; }
 .prio-high { color: var(--ink); font-weight: 600; }
 .project-health { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+/* Desktop density for the projects page: with a mouse, controls need not be thumb-sized. */
+@media (hover: hover) and (pointer: fine) {
+  .projects { font-size: 13px; padding-block: 28px; }
+  .projects-inner { gap: 22px; }
+  .projects h1 { font-size: 26px; }
+  .projects .lede { font-size: 13px; margin-top: 4px; }
+  .projects .btn { min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .projects .text-input, .projects .search-input { min-height: 32px; font-size: 13px; }
+  .projects .project-list { gap: 8px; }
+  .projects .project-open { padding: 9px 14px; border-radius: 8px; }
+  .projects .project-name { font-size: 16px; }
+  .projects .project-desc { font-size: 13px; }
+  .projects .project-meta, .projects .project-health { font-size: 12px; }
+  .projects .project-id { font-size: 11px; }
+  .projects .critical-badge { font-size: 10px; padding: 1px 6px; }
+  .projects .section-title { font-size: 11px; margin-bottom: 8px; }
+  .projects .group-title { font-size: 12px; }
+  .projects .skeleton { height: 54px; }
+}
+
 @media (max-width: 480px) { .modal-grid { grid-template-columns: 1fr; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -852,19 +872,21 @@ return { mountProjects };
 const __report = (() => {
 // Plain-text outputs meant to be copied out of the tool.
 const { ASSIGNEES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, todayISO } = __schema;
-// Remaining to-dos for one project: every task that is not Done, grouped by
-// assignee, earliest deadline first (tasks with no deadline come last).
-function todoText(projectName, cards) {
+// Remaining to-dos: every task that is not Done, earliest deadline first (tasks with
+// no deadline come last). A project's list is grouped by assignee; a person's list
+// (by = 'project') covers all their projects and is grouped by project.
+function todoText(heading, cards, by = 'assignee') {
   const open = cards.filter(c => c.type === 'task' && c.status !== 'done');
-  const lines = [`${projectName}: remaining to-dos as of ${formatDate(todayISO())}`, ''];
+  const lines = [`${heading}: remaining to-dos as of ${formatDate(todayISO())}`, ''];
   if (!open.length) return lines.concat('No open tasks.').join('\n');
-  const known = ASSIGNEES.map(a => a.id);
-  const names = [...known, ...new Set(open.map(c => c.assignee).filter(a => a && !known.includes(a))), ''];
-  for (const name of names) {
-    const mine = open.filter(c => (c.assignee || '') === name)
+  const groupOf = c => (by === 'project' ? c.projectName : c.assignee) || '';
+  const known = by === 'project' ? [] : ASSIGNEES.map(a => a.id);
+  const rest = [...new Set(open.map(groupOf).filter(g => g && !known.includes(g)))].sort((a, b) => a.localeCompare(b));
+  for (const name of [...known, ...rest, '']) {
+    const mine = open.filter(c => groupOf(c) === name)
       .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.title.localeCompare(b.title));
     if (!mine.length) continue;
-    lines.push(`${name || 'Unassigned'} (${mine.length})`);
+    lines.push(`${name || (by === 'project' ? 'No project' : 'Unassigned')} (${mine.length})`);
     for (const c of mine) {
       const facts = [];
       if (c.due) facts.push(isOverdue(c) ? `OVERDUE, was due ${formatDate(c.due)}` : `due ${formatDate(c.due)}`);
@@ -940,7 +962,7 @@ function mountCanvas(root, source) {
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
-      byAssignee ? null : btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()]) }), '', 'Copy remaining to-dos as text'),
+      btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,
