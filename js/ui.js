@@ -144,7 +144,7 @@ export function projectEditor(project) {
 // ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
 // ctx.latest, if given, is a promise for the newest saved copy of the card (null if it has
 // been deleted): when it arrives, every field the person has not touched is brought up to date.
-// Resolves {action:'save', card, changed} | {action:'delete'} | null, where "changed" holds
+// Resolves {action:'save', card, changed} | {action:'delete'} | {action: ctx.extra.action} | null, where "changed" holds
 // only the fields this person altered, so a save never overwrites someone else's edit elsewhere.
 export function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
@@ -230,9 +230,11 @@ export function cardEditor(card, isNew, ctx = {}) {
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
+    // ctx.extra = { label, action } adds one more button that closes the dialog with that action.
+    const extra = ctx.extra ? el('button', { class: 'btn', type: 'button', text: ctx.extra.label, onclick: () => done({ action: ctx.extra.action }) }) : null;
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
       el('h2', { text: heading }), note, grid, error,
-      el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, el('span', { class: 'spacer' }), cancel, save));
+      el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, extra, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { closed = true; close(); resolve(v); };
     const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);

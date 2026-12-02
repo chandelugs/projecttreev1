@@ -67,7 +67,16 @@ export function mountCanvas(root, source) {
     syncStatus.classList.toggle('stale', stale);
   }
   const unseenBtn = btn('', () => { const ids = unseenCards().map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unseen-count', 'Show the tasks not yet seen');
-  const seenAllBtn = btn('Mark all as seen', () => { clearMarks(unseenCards()); toast('Marked as seen'); });
+  // Two presses, like Delete, so a slip of the mouse cannot clear every mark at once.
+  const seenAllBtn = btn('Mark all as seen', () => {
+    if (seenAllBtn.dataset.armed !== 'yes') {
+      seenAllBtn.dataset.armed = 'yes'; seenAllBtn.textContent = `Confirm: mark ${unseenCards().length} as seen`;
+      setTimeout(() => { seenAllBtn.dataset.armed = ''; seenAllBtn.textContent = 'Mark all as seen'; }, 4000);
+      return;
+    }
+    seenAllBtn.dataset.armed = ''; seenAllBtn.textContent = 'Mark all as seen';
+    clearMarks(unseenCards()); toast('Marked as seen');
+  });
   unseenBtn.hidden = seenAllBtn.hidden = true;
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
@@ -292,8 +301,18 @@ export function mountCanvas(root, source) {
     const marked = mine ? clearMarks([card]) : null;
     if (mine) card = cards.get(id);
     const latest = Promise.resolve(marked).then(() => store.getCard(card.projectId, id)).catch(() => undefined);
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest });
+    // The assignee can put the mark back (a mistaken click), and an admin can raise it again
+    // on anyone's task. Not offered where the mark is already showing.
+    const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
+    const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra });
     if (!result || !alive) return;
+    if (result.action === 'unseen') {
+      const before = cards.get(id), next = { ...before, unseen: true };
+      cards.set(id, next); renderCard(next); showUnseen();
+      commit(store.markUnseen([{ pid: card.projectId, id }]), 'Marked as not yet seen', () => { cards.set(id, before); renderCard(before); showUnseen(); });
+      return;
+    }
     if (result.action === 'delete') {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
       removeCard(id);

@@ -658,9 +658,10 @@ function cardEditor(card, isNew, ctx = {}) {
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
+    const extra = ctx.extra ? el('button', { class: 'btn', type: 'button', text: ctx.extra.label, onclick: () => done({ action: ctx.extra.action }) }) : null;
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
       el('h2', { text: heading }), note, grid, error,
-      el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, el('span', { class: 'spacer' }), cancel, save));
+      el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, extra, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { closed = true; close(); resolve(v); };
     const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);
@@ -761,6 +762,13 @@ const remoteStore = {
     }
     return call('markSeen', items);
   },
+  async markUnseen(items) {
+    for (const it of items) for (const key of Object.keys(cache.loads)) {
+      const c = cache.loads[key].cards.find(x => x.id === it.id);
+      if (c) c.unseen = true;
+    }
+    return call('markUnseen', items);
+  },
   async weekChanges(monday) { return this.api >= 3 ? call('weekChanges', monday) : []; },
   async getCard(pid, id) { return this.api >= 2 ? call('getCard', pid, id) : undefined; },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
@@ -799,8 +807,13 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 3, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 4, unseen: {},
   async weekChanges() { return []; },
+  async markUnseen(items) {
+    for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.type === 'task' && c.assignee) c.unseen = true; }
+    persist();
+    return items.length;
+  },
   async markSeen(items) {
     let n = 0;
     for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.assignee === this.me.name && c.unseen) { c.unseen = ''; n++; } }
@@ -1137,7 +1150,15 @@ function mountCanvas(root, source) {
     syncStatus.classList.toggle('stale', stale);
   }
   const unseenBtn = btn('', () => { const ids = unseenCards().map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unseen-count', 'Show the tasks not yet seen');
-  const seenAllBtn = btn('Mark all as seen', () => { clearMarks(unseenCards()); toast('Marked as seen'); });
+  const seenAllBtn = btn('Mark all as seen', () => {
+    if (seenAllBtn.dataset.armed !== 'yes') {
+      seenAllBtn.dataset.armed = 'yes'; seenAllBtn.textContent = `Confirm: mark ${unseenCards().length} as seen`;
+      setTimeout(() => { seenAllBtn.dataset.armed = ''; seenAllBtn.textContent = 'Mark all as seen'; }, 4000);
+      return;
+    }
+    seenAllBtn.dataset.armed = ''; seenAllBtn.textContent = 'Mark all as seen';
+    clearMarks(unseenCards()); toast('Marked as seen');
+  });
   unseenBtn.hidden = seenAllBtn.hidden = true;
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
@@ -1353,8 +1374,16 @@ function mountCanvas(root, source) {
     const marked = mine ? clearMarks([card]) : null;
     if (mine) card = cards.get(id);
     const latest = Promise.resolve(marked).then(() => store.getCard(card.projectId, id)).catch(() => undefined);
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest });
+    const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
+    const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra });
     if (!result || !alive) return;
+    if (result.action === 'unseen') {
+      const before = cards.get(id), next = { ...before, unseen: true };
+      cards.set(id, next); renderCard(next); showUnseen();
+      commit(store.markUnseen([{ pid: card.projectId, id }]), 'Marked as not yet seen', () => { cards.set(id, before); renderCard(before); showUnseen(); });
+      return;
+    }
     if (result.action === 'delete') {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
       removeCard(id);

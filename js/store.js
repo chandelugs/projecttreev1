@@ -71,6 +71,14 @@ const remoteStore = {
     }
     return call('markSeen', items);
   },
+  // api 4 and up: a mark can be put back by the assignee or an admin.
+  async markUnseen(items) {
+    for (const it of items) for (const key of Object.keys(cache.loads)) {
+      const c = cache.loads[key].cards.find(x => x.id === it.id);
+      if (c) c.unseen = true;
+    }
+    return call('markUnseen', items);
+  },
   async weekChanges(monday) { return this.api >= 3 ? call('weekChanges', monday) : []; },
   // The newest saved copy of one card; null if it no longer exists.
   async getCard(pid, id) { return this.api >= 2 ? call('getCard', pid, id) : undefined; },
@@ -110,8 +118,13 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 3, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 4, unseen: {},
   async weekChanges() { return []; },
+  async markUnseen(items) {
+    for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.type === 'task' && c.assignee) c.unseen = true; }
+    persist();
+    return items.length;
+  },
   async markSeen(items) {
     let n = 0;
     for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.assignee === this.me.name && c.unseen) { c.unseen = ''; n++; } }

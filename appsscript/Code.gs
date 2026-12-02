@@ -212,7 +212,7 @@ function boot() {
   cards.forEach(function (c) {
     if (c.type === 'task' && c.assignee && bool_(c.unseen) && active[c.projectId]) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 3 };
+  return { me: me, projects: projects, unseen: unseen, api: 4 };
 }
 
 function createProject(name) {
@@ -464,6 +464,44 @@ function markSeen(items) {
     });
     log_(me, entries);
     return entries.length;
+  });
+}
+
+// Puts the "not yet seen" mark back on tasks. Allowed for the task's own assignee (to undo a
+// mistaken click) and for an admin (to raise a task for attention again). items: [{ pid, id }].
+function markUnseen(items) {
+  const me = me_();
+  return locked_(function () {
+    const t = table_('Cards'), names = {}, entries = [];
+    table_('Projects').rows.forEach(function (p) { names[p.id] = p.name; });
+    (items || []).forEach(function (it) {
+      const r = t.rows.filter(function (x) { return x.id === it.id && x.projectId === it.pid; })[0];
+      if (!r || r.type !== 'task' || !r.assignee || bool_(r.unseen)) return;
+      need_(me.admin || (me.name && me.name === r.assignee), 'Only the assignee or an admin can mark a task as not yet seen.');
+      setCell_(t, r._row, 'unseen', true);
+      entries.push({ projectId: r.projectId, project: names[r.projectId] || '', cardId: r.id, card: r.title, action: 'Card marked not yet seen' });
+    });
+    log_(me, entries);
+    return entries.length;
+  });
+}
+
+// One-time, optional: run from the editor to mark your own open tasks as "not yet seen" as well.
+// (markExistingTasksUnseen leaves the tasks of whoever runs it alone.)
+function markMyTasksUnseen() {
+  const me = me_();
+  need_(me.name, 'Set your name in the People tab first.');
+  return locked_(function () {
+    const t = table_('Cards');
+    let marked = 0;
+    t.rows.forEach(function (r) {
+      if (r.type !== 'task' || r.assignee !== me.name || r.status === 'done' || bool_(r.unseen)) return;
+      setCell_(t, r._row, 'unseen', true);
+      marked++;
+    });
+    const message = marked + ' of your task' + (marked === 1 ? '' : 's') + ' marked as not yet seen.';
+    Logger.log(message);
+    return message;
   });
 }
 
