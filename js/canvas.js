@@ -14,6 +14,11 @@ const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 
 // source is { kind: 'project', id } or { kind: 'assignee', name }. The assignee canvas
 // shows one person's tasks from every project and keeps its own saved view.
+// Earlier arrangements of each canvas, newest last, so a layout can be stepped back. Kept while
+// the page stays open (moving between screens keeps it; reloading the page clears it).
+const UNDO_DEPTH = 30;
+const undoStacks = new Map();
+
 export function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
   const viewKey = byAssignee ? '@' + source.name : source.id;
@@ -78,6 +83,7 @@ export function mountCanvas(root, source) {
     clearMarks(unseenCards()); toast('Marked as seen');
   });
   unseenBtn.hidden = seenAllBtn.hidden = true;
+  const undoBtn = btn('Undo', () => commands.undo(), '', 'Undo the last change to the arrangement (Ctrl+Z)');
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
@@ -94,7 +100,8 @@ export function mountCanvas(root, source) {
       el('div', { class: 'topbar-group' },
         groupSelect,
         btn('Sort by deadline', () => commands.sort()),
-        byAssignee ? null : btn('Tidy', () => commands.tidy(), '', 'Tidy cards under their requirements')),
+        byAssignee ? null : btn('Tidy', () => commands.tidy(), '', 'Tidy cards under their requirements'),
+        undoBtn),
       el('div', { class: 'topbar-group' },
         btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
         btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
@@ -358,7 +365,18 @@ export function mountCanvas(root, source) {
   }
 
   /* ---------- command layer: every button calls one of these ---------- */
+  // Remembers the arrangement as it is now. Called just before anything rearranges cards:
+  // group, sort, tidy, a drag, or a resize.
+  if (!undoStacks.has(viewKey)) undoStacks.set(viewKey, []);
+  const history = undoStacks.get(viewKey);
+  function remember() {
+    history.push(JSON.stringify({ positions: view.positions, labels: view.labels || [], widths: view.widths || {} }));
+    if (history.length > UNDO_DEPTH) history.shift();
+    undoBtn.disabled = false;
+  }
+  undoBtn.disabled = !history.length;
   function applyLayout(layout, message) {
+    remember();
     setLabels(layout.labels || []);
     animate({ positions: layout.targets, camera: fitView({ ...view.positions, ...layout.targets }) }, 600);
     toast(message);
@@ -440,6 +458,25 @@ export function mountCanvas(root, source) {
       columns.push({ cards: [...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id)).sort(byY) });
       applyLayout(stack(columns, false), 'Tidied under requirements');
     },
+    // Steps the arrangement back one change. Cards added since keep their place; cards
+    // deleted since are skipped.
+    undo() {
+      if (!history.length) return;
+      const past = JSON.parse(history.pop());
+      undoBtn.disabled = !history.length;
+      const targets = {};
+      for (const id of nodes.keys()) if (past.positions[id]) targets[id] = past.positions[id];
+      for (const [id, node] of nodes) {
+        const w = past.widths[id] || 0;
+        if ((view.widths[id] || 0) === w) continue;
+        if (w) view.widths[id] = w; else delete view.widths[id];
+        node.style.width = w ? w + 'px' : '';
+        sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
+      }
+      setLabels(past.labels);
+      animate({ positions: targets, camera: fitView({ ...view.positions, ...targets }) }, 600);
+      toast('Arrangement restored');
+    },
     select(ids, add = false) {
       if (!add) selected.clear();
       for (const id of ids) selected.add(id);
@@ -486,6 +523,7 @@ export function mountCanvas(root, source) {
     if (!g.moved && Math.hypot(dx, dy) < 4) return;
     if (g.kind === 'resize') {
       // Width is set by hand; height follows the text, so notes always wrap in full.
+      if (!g.moved) remember();
       g.moved = true;
       const node = nodes.get(g.id), w = Math.round(clamp(g.ow + dx / cam.k, MIN_W, MAX_W));
       node.style.width = w + 'px';
@@ -499,6 +537,7 @@ export function mountCanvas(root, source) {
     } else if (g.kind === 'card') {
       if (!g.moved) {
         g.moved = true;
+        remember();
         if (!selected.has(g.id)) commands.select([g.id], g.shift);
         g.origins = {};
         for (const id of selected) { g.origins[id] = { ...view.positions[id] }; nodes.get(id).classList.add('dragging'); }
@@ -561,7 +600,10 @@ export function mountCanvas(root, source) {
     else { cam.x -= e.deltaX; cam.y -= e.deltaY; applyCamera(); queueSave(); }
   }, { passive: false });
   const onKey = e => {
-    if (e.key !== 'Escape' || document.querySelector('.backdrop')) return;
+    if (document.querySelector('.backdrop')) return;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); commands.undo(); return; }
+    if (e.key !== 'Escape') return;
     if (selected.size) commands.select([]); else if (selectMode) setSelectMode(false);
   };
   document.addEventListener('keydown', onKey);

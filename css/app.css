@@ -47,6 +47,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .btn:hover { border-color: var(--muted); }
 .btn:active { transform: scale(.94); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:disabled:active { transform: none; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn-danger { color: var(--danger); }
 .btn-danger.armed { background: var(--danger); border-color: var(--danger); color: var(--surface); }
