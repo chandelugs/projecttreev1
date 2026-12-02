@@ -49,6 +49,18 @@ export const FIELDS = [
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
+// A tick from the Sheet may arrive as true or as the text "true".
+export const flag = v => v === true || String(v).toLowerCase() === 'true';
+const fromISO = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const toISO = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const addDays = (iso, days) => { const d = fromISO(iso); d.setDate(d.getDate() + days); return toISO(d); };
+// The Monday-to-Sunday week a date falls in, with its ISO week number (week 1 holds the year's first Thursday).
+export function weekOf(iso) {
+  const d = fromISO(iso), monday = addDays(iso, -((d.getDay() + 6) % 7));
+  const thursday = fromISO(addDays(monday, 3)), jan4 = new Date(thursday.getFullYear(), 0, 4);
+  const firstMonday = fromISO(addDays(toISO(jan4), -((jan4.getDay() + 6) % 7)));
+  return { monday, year: thursday.getFullYear(), week: 1 + Math.round((fromISO(monday) - firstMonday) / 604800000) };
+}
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
 // Deadline columns for "group by deadline". Weeks run Monday to Sunday.

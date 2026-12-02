@@ -36,15 +36,27 @@ export function mountProjects(root) {
     onclick: () => { showArchive = !showArchive; render(current); } });
   const archiveList = el('ul', { class: 'project-list archived', id: 'archived-projects' });
   archiveToggle.setAttribute('aria-controls', 'archived-projects');
+  // One button per person. Each shows how many tasks that person has been given but not yet seen.
+  const personButtons = ASSIGNEES.map(a => ({ id: a.id, node: el('button', { class: 'btn', type: 'button', onclick: () => nav.go('a-' + slug(a.id)) }) }));
+  const people = el('div', { class: 'people' }, ...personButtons.map(b => b.node));
+  function showPeople() {
+    for (const b of personButtons) {
+      const n = (store.unseen || {})[b.id] || 0;
+      b.node.replaceChildren(b.id + (b.id === store.me.name ? ' (you)' : ''), n ? el('span', { class: 'unseen-pill', text: n + ' new' }) : '');
+      b.node.setAttribute('aria-label', b.id + (n ? ', ' + n + ' tasks not yet seen' : ''));
+    }
+  }
+  showPeople();
   const inner = el('div', { class: 'projects-inner' });
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
-        el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
+        people),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
-        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }))) : null);
+        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }),
+          el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null);
   root.replaceChildren(screen);
   let current = [];
 
@@ -122,7 +134,7 @@ export function mountProjects(root) {
     const clear = known ? () => {} : loaderAfter(list, () => el('li', { class: 'skeleton' }));
     const projects = await run(store.listProjects());
     clear();
-    if (projects && alive) render(projects);
+    if (projects && alive) { render(projects); showPeople(); }
   }
   // Applies a change on screen at once, then saves it; a failed save is rolled back.
   async function change(p, patch, message) {

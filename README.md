@@ -31,6 +31,8 @@ Anyone who can push to that branch can change the live page, so keep push access
 
 ## Permissions
 
+- In the **People** tab, pick each person's **name** from the dropdown. This links their Google account to an assignee, which is what lets them (and only them) mark their own new tasks as seen.
+
 - The person who deploys the app is the admin: only they can create, edit, archive or delete projects.
 - Everyone who opens the app is added to the **People** tab. Tick **canCreate** to let someone add and delete cards, or **admin** to give full rights.
 - Anyone in the organisation can open projects, edit existing cards and arrange their own view.

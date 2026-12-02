@@ -32,12 +32,16 @@ const touchCards = (pid, fn) => {
 const remoteStore = {
   remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
   // api 2 and up: the server accepts a save holding only the changed fields, and offers getCard.
+  // api 3 and up: accounts are linked to names, tasks carry a "not yet seen" mark, weekly changes.
   api: 1,
-  async init() { bootCache = await call('boot'); this.me = bootCache.me; this.api = bootCache.api || 1; },
+  // unseen: assignee name -> number of tasks given to them that they have not yet seen.
+  unseen: {},
+  async init() { bootCache = await call('boot'); this.me = bootCache.me; this.api = bootCache.api || 1; this.unseen = bootCache.unseen || {}; },
   async listProjects() {
     const data = bootCache || await call('boot');
     bootCache = null;
     cache.projects = data.projects;
+    this.unseen = data.unseen || {};
     return data.projects;
   },
   peekProjects() { return cache.projects; },
@@ -59,6 +63,15 @@ const remoteStore = {
     touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
+  async markSeen(items) {
+    if (this.api < 3 || !items.length) return 0;
+    for (const it of items) for (const key of Object.keys(cache.loads)) {
+      const c = cache.loads[key].cards.find(x => x.id === it.id);
+      if (c) c.unseen = '';
+    }
+    return call('markSeen', items);
+  },
+  async weekChanges(monday) { return this.api >= 3 ? call('weekChanges', monday) : []; },
   // The newest saved copy of one card; null if it no longer exists.
   async getCard(pid, id) { return this.api >= 2 ? call('getCard', pid, id) : undefined; },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
@@ -67,7 +80,7 @@ const remoteStore = {
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v7';
+const KEY = 'projecttree.v8';
 let db = null;
 const uid = newId;
 function load() {
@@ -77,7 +90,7 @@ function load() {
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
 function seed() {
   const pid = 'example';
-  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements, notes: id === 't4' ? 'Thread tension uneven on first sample. Waiting on a second hide before restitching.' : '', completedAt: status === 'done' ? '2026-11-19' : '' });
+  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements, unseen: id === 't2' || id === 't5' ? true : '', assignedAt: type === 'task' && assignee ? '2026-12-01' : '', assignedBy: type === 'task' && assignee ? 'Chan Leong' : '', notes: id === 't4' ? 'Thread tension uneven on first sample. Waiting on a second hide before restitching.' : '', completedAt: status === 'done' ? '2026-11-19' : '' });
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
@@ -97,10 +110,21 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true }, api: 2,
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 3, unseen: {},
+  async weekChanges() { return []; },
+  async markSeen(items) {
+    let n = 0;
+    for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.assignee === this.me.name && c.unseen) { c.unseen = ''; n++; } }
+    persist();
+    return n;
+  },
   async getCard() { return undefined; },
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
-  async listProjects() { return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) })); },
+  async listProjects() {
+    this.unseen = {};
+    for (const p of db.projects) if (!p.archived) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
+    return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) }));
+  },
   peekProjects() { return null; },
   peek() { return null; },
   newId,
@@ -141,6 +165,13 @@ const localStore = {
     const i = list.findIndex(c => c.id === card.id), before = list[i];
     if (before) card = { ...before, ...card };
     card.kind = before ? before.kind || '' : '';
+    // Same awareness rule as the server: a task given to someone else is "not yet seen" until
+    // that person opens or changes it.
+    if (card.type === 'task') {
+      const was = before ? before.assignee || '' : '', now = card.assignee || '';
+      if (!before || was !== now) { card.unseen = now && now !== this.me.name ? true : ''; card.assignedAt = now ? todayISO() : ''; card.assignedBy = now ? this.me.name : ''; }
+      else { card.unseen = before.unseen && now !== this.me.name ? true : ''; card.assignedAt = before.assignedAt || ''; card.assignedBy = before.assignedBy || ''; }
+    }
     // Record the day a card first reaches Done; clear it if the card is reopened.
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
     if (i >= 0) list[i] = { ...card }; else list.push({ ...card });

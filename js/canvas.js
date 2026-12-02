@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks } from './schema.js';
+import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { nav } from './nav.js';
@@ -66,6 +66,9 @@ export function mountCanvas(root, source) {
     syncStatus.textContent = syncFailed ? 'Refresh failed · last updated ' + ago : (stale ? 'Last updated ' : 'Updated ') + ago;
     syncStatus.classList.toggle('stale', stale);
   }
+  const unseenBtn = btn('', () => { const ids = unseenCards().map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unseen-count', 'Show the tasks not yet seen');
+  const seenAllBtn = btn('Mark all as seen', () => { clearMarks(unseenCards()); toast('Marked as seen'); });
+  unseenBtn.hidden = seenAllBtn.hidden = true;
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
@@ -77,6 +80,7 @@ export function mountCanvas(root, source) {
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,
@@ -138,16 +142,18 @@ export function mountCanvas(root, source) {
     anim = requestAnimationFrame(step);
   }
   const flyTo = target => animate({ camera: target }, 700);
-  function fitView(positions = view.positions) {
+  // Camera that frames every card, or only the given ones.
+  function fitView(positions = view.positions, only = null) {
     const r = viewport.getBoundingClientRect();
-    if (!nodes.size) return { x: r.width / 2, y: r.height / 2, k: 1 };
+    const ids = (only || [...nodes.keys()]).filter(id => nodes.has(id));
+    if (!ids.length) return { x: r.width / 2, y: r.height / 2, k: 1 };
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const id of nodes.keys()) {
+    for (const id of ids) {
       const p = positions[id], s = sizes.get(id);
       x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x + s.w); y1 = Math.max(y1, p.y + s.h);
     }
-    for (const l of view.labels || []) { x0 = Math.min(x0, l.x); y0 = Math.min(y0, l.y); }
+    if (!only) for (const l of view.labels || []) { x0 = Math.min(x0, l.x); y0 = Math.min(y0, l.y); }
     const pad = 64, w = x1 - x0, h = y1 - y0;
     const k = clamp(Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / h), MIN_K, 1.25);
     return { k, x: r.width / 2 - (x0 + w / 2) * k, y: r.height / 2 - (y0 + h / 2) * k };
@@ -191,11 +197,15 @@ export function mountCanvas(root, source) {
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
     if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
     if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
+    if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(el('span', { text: 'Assigned ' + formatDate(card.assignedAt) }));
+    const unseen = card.type === 'task' && flag(card.unseen);
+    node.dataset.unseen = unseen ? 'yes' : '';
+    const newBadge = unseen ? el('div', { class: 'card-new', text: card.assignee === store.me.name ? 'New for you' : 'Not yet seen by ' + card.assignee }) : null;
     node.replaceChildren(el('div', { class: 'card-body' },
       el('div', { class: 'card-top' },
         el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
-      el('div', { class: 'card-title', text: card.title }), meta,
+      newBadge, el('div', { class: 'card-title', text: card.title }), meta,
       card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null, linkList),
       el('div', { class: 'card-resize', title: 'Drag to resize' }));
     placeCard(card.id);
@@ -255,13 +265,33 @@ export function mountCanvas(root, source) {
       if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
     }
     for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
-    syncLinks(); refreshSelection();
+    syncLinks(); refreshSelection(); showUnseen();
     empty.hidden = nodes.size > 0;
   }
+  // "3 not yet seen" on a person's canvas. Only that person can clear the marks; opening or
+  // changing a task clears its mark, and "Mark all as seen" clears the rest.
+  const unseenCards = () => [...cards.values()].filter(c => c.type === 'task' && flag(c.unseen));
+  function showUnseen() {
+    if (!byAssignee) return;
+    const n = unseenCards().length;
+    unseenBtn.hidden = n === 0;
+    unseenBtn.textContent = n + ' not yet seen';
+    seenAllBtn.hidden = n === 0 || store.me.name !== source.name;
+  }
+  function clearMarks(list) {
+    if (!list.length) return;
+    for (const c of list) { const next = { ...c, unseen: '' }; cards.set(c.id, next); renderCard(next); }
+    showUnseen();
+    return store.markSeen(list.map(c => ({ pid: c.projectId, id: c.id }))).catch(() => {});
+  }
   async function editCard(id) {
-    const card = cards.get(id);
+    let card = cards.get(id);
     if (!card) return;
-    const latest = store.getCard(card.projectId, id).catch(() => undefined);
+    // The assignee opening their own task is what "seen" means.
+    const mine = flag(card.unseen) && store.me.name && store.me.name === card.assignee;
+    const marked = mine ? clearMarks([card]) : null;
+    if (mine) card = cards.get(id);
+    const latest = Promise.resolve(marked).then(() => store.getCard(card.projectId, id)).catch(() => undefined);
     const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest });
     if (!result || !alive) return;
     if (result.action === 'delete') {

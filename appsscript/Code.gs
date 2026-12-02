@@ -4,7 +4,8 @@
  *   Projects  one row per project
  *   Cards     one row per requirement or task (this tab doubles as a table view)
  *   Views     each person's own card positions and zoom, per project
- *   People    who has opened the app; tick canCreate or admin to grant rights
+ *   People    who has opened the app; tick canCreate or admin to grant rights, and pick each
+ *             person's name so the app knows which assignee they are
  *   Log       one row per change to a card or project, added automatically
  * Deploy as a web app: Execute as "Me", access "Anyone within <your domain>".
  */
@@ -12,10 +13,12 @@ const TABS = {
   Projects: ['id', 'name', 'description', 'archived', 'critical', 'createdAt', 'createdBy'],
   Cards: ['id', 'projectId', 'type', 'title', 'requirements', 'status', 'assignee', 'due', 'priority', 'notes', 'links', 'kind', 'completedAt', 'updatedAt', 'updatedBy'],
   Views: ['email', 'projectId', 'view', 'updatedAt'],
-  People: ['email', 'canCreate', 'admin', 'firstSeen'],
+  People: ['email', 'canCreate', 'admin', 'firstSeen', 'name'],
   Log: ['when', 'who', 'projectId', 'project', 'cardId', 'card', 'action', 'field', 'from', 'to'],
 };
 const CARD_TYPES = ['requirement', 'task'];
+// The assignee names. Keep in step with ASSIGNEES in js/schema.js.
+const TEAM = ['Chan Leong', 'Cindy', 'Reynard', 'Jie Lin', 'Ronan', 'Alexis'];
 
 function doGet() {
   return HtmlService.createHtmlOutput(page_())
@@ -147,6 +150,15 @@ function me_() {
   if (!email) throw new Error('Sign in with your company Google account to use Project Tree.');
   const owner = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
   const t = table_('People');
+  // First run after this version: add the "name" column, with a dropdown of the team's names.
+  if (t.headers.indexOf('name') < 0) locked_(function () {
+    t.headers.push('name');
+    t.sh.getRange(1, t.headers.length).setValue('name');
+    try {
+      const rule = SpreadsheetApp.newDataValidation().requireValueInList(TEAM, true).setAllowInvalid(false).build();
+      t.sh.getRange(2, t.headers.length, 200, 1).setDataValidation(rule);
+    } catch (e) {}
+  });
   let row = t.rows.filter(function (r) { return String(r.email).toLowerCase() === email; })[0];
   if (!row) {
     row = { email: email, canCreate: email === owner, admin: email === owner, firstSeen: new Date() };
@@ -156,7 +168,9 @@ function me_() {
     });
   }
   const admin = email === owner || row.admin === true;
-  return { email: email, admin: admin, canCreate: admin || row.canCreate === true };
+  // name links this Google account to an assignee; it is blank until an admin picks one in the Sheet.
+  const name = TEAM.indexOf(String(row.name || '')) >= 0 ? String(row.name) : '';
+  return { email: email, name: name, admin: admin, canCreate: admin || row.canCreate === true };
 }
 function need_(ok, message) { if (!ok) throw new Error(message); }
 
@@ -192,7 +206,13 @@ function boot() {
     out.summary = summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today);
     return out;
   });
-  return { me: me, projects: projects, api: 2 };
+  // How many tasks each person has been given but has not yet seen (active projects only).
+  const active = {}, unseen = {};
+  projects.forEach(function (p) { if (!p.archived) active[p.id] = true; });
+  cards.forEach(function (c) {
+    if (c.type === 'task' && c.assignee && bool_(c.unseen) && active[c.projectId]) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
+  });
+  return { me: me, projects: projects, unseen: unseen, api: 3 };
 }
 
 function createProject(name) {
@@ -367,6 +387,22 @@ function saveCard(pid, card) {
     else row.requirements = String(row.requirements || '');
     // Record the day a card first reaches Done; clear it if the card is reopened.
     row.completedAt = row.status === 'done' ? ((existing && existing.status === 'done' && existing.completedAt) || today_()) : '';
+    // Awareness mark. A task given to someone else is "not yet seen" until that person opens or
+    // changes it themselves; time never clears it. Only the server sets or clears the mark.
+    let seenNow = false;
+    if (row.type === 'task') {
+      const was = existing ? String(existing.assignee || '') : '', now = String(row.assignee || '');
+      if (!existing || was !== now) {
+        row.unseen = now && now !== me.name ? true : '';
+        row.assignedAt = now ? today_() : '';
+        row.assignedBy = now ? (me.name || me.email) : '';
+      } else {
+        row.unseen = bool_(existing.unseen) ? true : '';
+        row.assignedAt = existing.assignedAt || '';
+        row.assignedBy = existing.assignedBy || '';
+        if (row.unseen && me.name && me.name === now) { row.unseen = ''; seenNow = true; }
+      }
+    } else { row.unseen = ''; row.assignedAt = ''; row.assignedBy = ''; }
     row.updatedAt = new Date();
     row.updatedBy = me.email;
     if (existing) row._row = existing._row;
@@ -385,11 +421,12 @@ function saveCard(pid, card) {
       entries.push({ projectId: pid, project: project.name, cardId: row.id, card: row.title, action: 'Card added', to: parts.filter(String).join(' · ') });
     } else {
       Object.keys(row).forEach(function (k) {
-        if (['_row', 'id', 'projectId', 'type', 'kind', 'updatedAt', 'updatedBy', 'completedAt'].indexOf(k) >= 0) return;
+        if (['_row', 'id', 'projectId', 'type', 'kind', 'updatedAt', 'updatedBy', 'completedAt', 'unseen', 'assignedAt', 'assignedBy'].indexOf(k) >= 0) return;
         const from = read(k, existing[k]), to = read(k, row[k]);
         if (from !== to) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: k, from: from, to: to });
       });
     }
+    if (seenNow) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card seen' });
     log_(me, entries);
     const out = toCard_(row);
     out.updatedAt = cell_(row.updatedAt);
@@ -409,6 +446,39 @@ function completedTasks() {
       return { id: r.id, title: r.title, assignee: r.assignee || '', projectName: names[r.projectId],
         completedAt: r.completedAt || r.updatedAt || '', approx: !r.completedAt };
     });
+}
+
+// Clears the "not yet seen" mark on the given tasks. Only the person a task is assigned to
+// can do this, which is why each account must be linked to a name. items: [{ pid, id }].
+function markSeen(items) {
+  const me = me_();
+  need_(me.name, 'Your account is not linked to a team name yet. Ask an admin to set it.');
+  return locked_(function () {
+    const t = table_('Cards'), names = {}, entries = [];
+    table_('Projects').rows.forEach(function (p) { names[p.id] = p.name; });
+    (items || []).forEach(function (it) {
+      const r = t.rows.filter(function (x) { return x.id === it.id && x.projectId === it.pid; })[0];
+      if (!r || r.assignee !== me.name || !bool_(r.unseen)) return;
+      setCell_(t, r._row, 'unseen', '');
+      entries.push({ projectId: r.projectId, project: names[r.projectId] || '', cardId: r.id, card: r.title, action: 'Card seen' });
+    });
+    log_(me, entries);
+    return entries.length;
+  });
+}
+
+// Admin-only: every Log row for the seven days starting on the given Monday (yyyy-MM-dd).
+function weekChanges(start) {
+  need_(me_().admin, 'Only an admin can see weekly changes.');
+  start = String(start || '');
+  need_(/^\d{4}-\d\d-\d\d$/.test(start), 'Unknown week.');
+  const p = start.split('-').map(Number);
+  const end = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 6)).toISOString().slice(0, 10);
+  return table_('Log').rows.filter(function (r) { return r.when >= start && r.when <= end; }).map(function (r) {
+    const o = {};
+    Object.keys(r).forEach(function (k) { if (k !== '_row') o[k] = r[k]; });
+    return o;
+  });
 }
 
 // The newest saved copy of one card, or null if it has been deleted. Used when an edit

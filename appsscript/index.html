@@ -9,7 +9,7 @@
    the canvas screen is a slim top bar over an endless surface of cards. */
 :root {
   --bg: #f2f4f7; --surface: #ffffff; --canvas: #e8ebf0; --ink: #18212f; --muted: #5b6676;
-  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
+  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
   --st-todo: #7a8494; --st-doing: #2f6fde; --st-done: #2a8c5c; --st-flagged: #d64a3a;
   --shadow: 0 1px 2px rgba(24,33,47,.08), 0 6px 18px rgba(24,33,47,.08);
   --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
@@ -22,7 +22,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
     --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
     color-scheme: dark;
@@ -30,7 +30,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
   --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -136,6 +136,15 @@ button, input, select { font: inherit; color: inherit; }
 .card[data-type="requirement"] .card-type { color: var(--on-accent); background: var(--accent); padding: 2px 7px; border-radius: 4px; }
 .card[data-kind="documentation"] .card-type { background: var(--doc); color: var(--surface); }
 .card[data-kind="documentation"] .card-body { border-style: dashed; border-left-style: solid; }
+.card-new { align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--surface); background: var(--new); padding: 2px 7px; border-radius: 4px; }
+.card[data-unseen="yes"] .card-body { box-shadow: 0 0 0 2px var(--new), var(--shadow); }
+.unseen-count { color: var(--new); border-color: var(--new); font-weight: 600; }
+.unseen-pill { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--new); color: var(--surface); font-size: 11px; font-weight: 700; }
+.changes-body { display: flex; flex-direction: column; gap: 20px; }
+.changes-project { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+.changes-project h2 { font: 500 18px/1.2 var(--font-display); margin: 0; }
+.changes-section ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.changes-section .group-title { margin: 0; }
 .card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; border-top: 1px solid var(--line); padding-top: 7px; }
 .card-link { font-size: 13px; font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
 .card-link:hover { text-decoration-thickness: 2px; }
@@ -350,6 +359,16 @@ const FIELDS = [
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
 ];
 const pad = n => String(n).padStart(2, '0');
+const flag = v => v === true || String(v).toLowerCase() === 'true';
+const fromISO = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const toISO = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (iso, days) => { const d = fromISO(iso); d.setDate(d.getDate() + days); return toISO(d); };
+function weekOf(iso) {
+  const d = fromISO(iso), monday = addDays(iso, -((d.getDay() + 6) % 7));
+  const thursday = fromISO(addDays(monday, 3)), jan4 = new Date(thursday.getFullYear(), 0, 4);
+  const firstMonday = fromISO(addDays(toISO(jan4), -((jan4.getDay() + 6) % 7)));
+  return { monday, year: thursday.getFullYear(), week: 1 + Math.round((fromISO(monday) - firstMonday) / 604800000) };
+}
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
 const DEADLINE_BUCKETS = [
@@ -405,7 +424,7 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __nav = (() => {
 const framed = typeof google !== 'undefined' && !!(google.script && google.script.run);
@@ -707,11 +726,13 @@ const touchCards = (pid, fn) => {
 const remoteStore = {
   remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
   api: 1,
-  async init() { bootCache = await call('boot'); this.me = bootCache.me; this.api = bootCache.api || 1; },
+  unseen: {},
+  async init() { bootCache = await call('boot'); this.me = bootCache.me; this.api = bootCache.api || 1; this.unseen = bootCache.unseen || {}; },
   async listProjects() {
     const data = bootCache || await call('boot');
     bootCache = null;
     cache.projects = data.projects;
+    this.unseen = data.unseen || {};
     return data.projects;
   },
   peekProjects() { return cache.projects; },
@@ -732,6 +753,15 @@ const remoteStore = {
     touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
+  async markSeen(items) {
+    if (this.api < 3 || !items.length) return 0;
+    for (const it of items) for (const key of Object.keys(cache.loads)) {
+      const c = cache.loads[key].cards.find(x => x.id === it.id);
+      if (c) c.unseen = '';
+    }
+    return call('markSeen', items);
+  },
+  async weekChanges(monday) { return this.api >= 3 ? call('weekChanges', monday) : []; },
   async getCard(pid, id) { return this.api >= 2 ? call('getCard', pid, id) : undefined; },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
   async completedTasks() { return call('completedTasks'); },
@@ -739,7 +769,7 @@ const remoteStore = {
 };
 
 /* ---------- local: browser storage ---------- */
-const KEY = 'projecttree.v7';
+const KEY = 'projecttree.v8';
 let db = null;
 const uid = newId;
 function load() {
@@ -749,7 +779,7 @@ function load() {
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
 function seed() {
   const pid = 'example';
-  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements, notes: id === 't4' ? 'Thread tension uneven on first sample. Waiting on a second hide before restitching.' : '', completedAt: status === 'done' ? '2026-11-19' : '' });
+  const c = (id, type, title, status, assignee, due, priority, requirements = []) => ({ id, type, title, status, assignee, due, priority, requirements, unseen: id === 't2' || id === 't5' ? true : '', assignedAt: type === 'task' && assignee ? '2026-12-01' : '', assignedBy: type === 'task' && assignee ? 'Chan Leong' : '', notes: id === 't4' ? 'Thread tension uneven on first sample. Waiting on a second hide before restitching.' : '', completedAt: status === 'done' ? '2026-11-19' : '' });
   return {
     projects: [{ id: pid, name: 'Example: new strap collection', description: 'Sample data to show how a canvas reads. Archive or delete it when you no longer need it.', createdAt: Date.now() }],
     cards: { [pid]: [
@@ -769,10 +799,21 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true }, api: 2,
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 3, unseen: {},
+  async weekChanges() { return []; },
+  async markSeen(items) {
+    let n = 0;
+    for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.assignee === this.me.name && c.unseen) { c.unseen = ''; n++; } }
+    persist();
+    return n;
+  },
   async getCard() { return undefined; },
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
-  async listProjects() { return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) })); },
+  async listProjects() {
+    this.unseen = {};
+    for (const p of db.projects) if (!p.archived) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
+    return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) }));
+  },
   peekProjects() { return null; },
   peek() { return null; },
   newId,
@@ -812,6 +853,11 @@ const localStore = {
     const i = list.findIndex(c => c.id === card.id), before = list[i];
     if (before) card = { ...before, ...card };
     card.kind = before ? before.kind || '' : '';
+    if (card.type === 'task') {
+      const was = before ? before.assignee || '' : '', now = card.assignee || '';
+      if (!before || was !== now) { card.unseen = now && now !== this.me.name ? true : ''; card.assignedAt = now ? todayISO() : ''; card.assignedBy = now ? this.me.name : ''; }
+      else { card.unseen = before.unseen && now !== this.me.name ? true : ''; card.assignedAt = before.assignedAt || ''; card.assignedBy = before.assignedBy || ''; }
+    }
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
     if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
     persist();
@@ -874,15 +920,26 @@ function mountProjects(root) {
     onclick: () => { showArchive = !showArchive; render(current); } });
   const archiveList = el('ul', { class: 'project-list archived', id: 'archived-projects' });
   archiveToggle.setAttribute('aria-controls', 'archived-projects');
+  const personButtons = ASSIGNEES.map(a => ({ id: a.id, node: el('button', { class: 'btn', type: 'button', onclick: () => nav.go('a-' + slug(a.id)) }) }));
+  const people = el('div', { class: 'people' }, ...personButtons.map(b => b.node));
+  function showPeople() {
+    for (const b of personButtons) {
+      const n = (store.unseen || {})[b.id] || 0;
+      b.node.replaceChildren(b.id + (b.id === store.me.name ? ' (you)' : ''), n ? el('span', { class: 'unseen-pill', text: n + ' new' }) : '');
+      b.node.setAttribute('aria-label', b.id + (n ? ', ' + n + ' tasks not yet seen' : ''));
+    }
+  }
+  showPeople();
   const inner = el('div', { class: 'projects-inner' });
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
       el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
-        el('div', { class: 'people' }, ...ASSIGNEES.map(a => el('button', { class: 'btn', type: 'button', text: a.label, onclick: () => nav.go('a-' + slug(a.id)) })))),
+        people),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
-        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }))) : null);
+        el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }),
+          el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null);
   root.replaceChildren(screen);
   let current = [];
 
@@ -954,7 +1011,7 @@ function mountProjects(root) {
     const clear = known ? () => {} : loaderAfter(list, () => el('li', { class: 'skeleton' }));
     const projects = await run(store.listProjects());
     clear();
-    if (projects && alive) render(projects);
+    if (projects && alive) { render(projects); showPeople(); }
   }
   async function change(p, patch, message) {
     const before = current;
@@ -1021,7 +1078,7 @@ return { todoText };
 })();
 const __canvas = (() => {
 const { store } = __store;
-const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks } = __schema;
+const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { nav } = __nav;
@@ -1079,6 +1136,9 @@ function mountCanvas(root, source) {
     syncStatus.textContent = syncFailed ? 'Refresh failed · last updated ' + ago : (stale ? 'Last updated ' : 'Updated ') + ago;
     syncStatus.classList.toggle('stale', stale);
   }
+  const unseenBtn = btn('', () => { const ids = unseenCards().map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unseen-count', 'Show the tasks not yet seen');
+  const seenAllBtn = btn('Mark all as seen', () => { clearMarks(unseenCards()); toast('Marked as seen'); });
+  unseenBtn.hidden = seenAllBtn.hidden = true;
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
@@ -1090,6 +1150,7 @@ function mountCanvas(root, source) {
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,
@@ -1149,16 +1210,17 @@ function mountCanvas(root, source) {
     anim = requestAnimationFrame(step);
   }
   const flyTo = target => animate({ camera: target }, 700);
-  function fitView(positions = view.positions) {
+  function fitView(positions = view.positions, only = null) {
     const r = viewport.getBoundingClientRect();
-    if (!nodes.size) return { x: r.width / 2, y: r.height / 2, k: 1 };
+    const ids = (only || [...nodes.keys()]).filter(id => nodes.has(id));
+    if (!ids.length) return { x: r.width / 2, y: r.height / 2, k: 1 };
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const id of nodes.keys()) {
+    for (const id of ids) {
       const p = positions[id], s = sizes.get(id);
       x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x + s.w); y1 = Math.max(y1, p.y + s.h);
     }
-    for (const l of view.labels || []) { x0 = Math.min(x0, l.x); y0 = Math.min(y0, l.y); }
+    if (!only) for (const l of view.labels || []) { x0 = Math.min(x0, l.x); y0 = Math.min(y0, l.y); }
     const pad = 64, w = x1 - x0, h = y1 - y0;
     const k = clamp(Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / h), MIN_K, 1.25);
     return { k, x: r.width / 2 - (x0 + w / 2) * k, y: r.height / 2 - (y0 + h / 2) * k };
@@ -1202,11 +1264,15 @@ function mountCanvas(root, source) {
     if (card.assignee) meta.append(el('b', { text: card.assignee }));
     if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
     if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
+    if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(el('span', { text: 'Assigned ' + formatDate(card.assignedAt) }));
+    const unseen = card.type === 'task' && flag(card.unseen);
+    node.dataset.unseen = unseen ? 'yes' : '';
+    const newBadge = unseen ? el('div', { class: 'card-new', text: card.assignee === store.me.name ? 'New for you' : 'Not yet seen by ' + card.assignee }) : null;
     node.replaceChildren(el('div', { class: 'card-body' },
       el('div', { class: 'card-top' },
         el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
         el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
-      el('div', { class: 'card-title', text: card.title }), meta,
+      newBadge, el('div', { class: 'card-title', text: card.title }), meta,
       card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null, linkList),
       el('div', { class: 'card-resize', title: 'Drag to resize' }));
     placeCard(card.id);
@@ -1263,13 +1329,30 @@ function mountCanvas(root, source) {
       if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
     }
     for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
-    syncLinks(); refreshSelection();
+    syncLinks(); refreshSelection(); showUnseen();
     empty.hidden = nodes.size > 0;
   }
+  const unseenCards = () => [...cards.values()].filter(c => c.type === 'task' && flag(c.unseen));
+  function showUnseen() {
+    if (!byAssignee) return;
+    const n = unseenCards().length;
+    unseenBtn.hidden = n === 0;
+    unseenBtn.textContent = n + ' not yet seen';
+    seenAllBtn.hidden = n === 0 || store.me.name !== source.name;
+  }
+  function clearMarks(list) {
+    if (!list.length) return;
+    for (const c of list) { const next = { ...c, unseen: '' }; cards.set(c.id, next); renderCard(next); }
+    showUnseen();
+    return store.markSeen(list.map(c => ({ pid: c.projectId, id: c.id }))).catch(() => {});
+  }
   async function editCard(id) {
-    const card = cards.get(id);
+    let card = cards.get(id);
     if (!card) return;
-    const latest = store.getCard(card.projectId, id).catch(() => undefined);
+    const mine = flag(card.unseen) && store.me.name && store.me.name === card.assignee;
+    const marked = mine ? clearMarks([card]) : null;
+    if (mine) card = cards.get(id);
+    const latest = Promise.resolve(marked).then(() => store.getCard(card.projectId, id)).catch(() => undefined);
     const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest });
     if (!result || !alive) return;
     if (result.action === 'delete') {
@@ -1637,6 +1720,118 @@ function mountCompleted(root) {
 
 return { mountCompleted };
 })();
+const __changes = (() => {
+const { store } = __store;
+const { formatDate, todayISO, weekOf, addDays } = __schema;
+const { el, loaderAfter, textDialog, run } = __ui;
+const { nav } = __nav;
+const SECTIONS = ['Added', 'Completed', 'Flagged', 'Status changed', 'Reassigned', 'Deadline moved', 'Priority changed', 'Deleted', 'Project'];
+const or = (v, fallback) => v || fallback;
+
+function digest(rows) {
+  const projects = new Map();
+  for (const r of rows) {
+    const key = r.projectId || r.project;
+    if (!projects.has(key)) projects.set(key, { name: r.project, added: new Map(), deleted: new Map(), net: new Map(), titles: new Map(), events: [] });
+    const p = projects.get(key);
+    if (r.project) p.name = r.project;
+    if (r.cardId && r.card) p.titles.set(r.cardId, r.card);
+    if (r.action === 'Card added') p.added.set(r.cardId, r.to);
+    else if (r.action === 'Card deleted') p.deleted.set(r.cardId, r.card);
+    else if (r.action === 'Card changed' && ['Status', 'Assignee', 'Due date', 'Priority'].includes(r.field)) {
+      const k = r.cardId + '|' + r.field, prev = p.net.get(k);
+      p.net.set(k, { cardId: r.cardId, field: r.field, from: prev ? prev.from : r.from, to: r.to });
+    } else if (r.action === 'Project created') p.events.push('Project created');
+    else if (r.action === 'Project deleted') p.events.push('Project deleted');
+    else if (r.action === 'Project changed' && ['Project name', 'Archived', 'Critical', 'Category', 'Owner', 'category', 'owner'].includes(r.field)) {
+      const field = r.field[0].toUpperCase() + r.field.slice(1);
+      p.events.push(`${field}: ${or(r.from, 'none')} → ${or(r.to, 'none')}`);
+    }
+  }
+  const out = [];
+  for (const p of projects.values()) {
+    const lines = Object.fromEntries(SECTIONS.map(s => [s, []]));
+    const title = id => p.titles.get(id) || 'Untitled card';
+    for (const [id, summary] of p.added) if (!p.deleted.has(id)) lines.Added.push(title(id) + (summary ? ` (${summary})` : ''));
+    for (const n of p.net.values()) {
+      if (n.from === n.to || p.deleted.has(n.cardId)) continue;
+      const change = `${title(n.cardId)}: ${or(n.from, 'none')} → ${or(n.to, 'none')}`;
+      if (n.field === 'Status' && n.to === 'Done') lines.Completed.push(title(n.cardId));
+      else if (n.field === 'Status' && n.to === 'Flagged') lines.Flagged.push(title(n.cardId));
+      else if (n.field === 'Status') lines['Status changed'].push(change);
+      else if (n.field === 'Assignee') lines.Reassigned.push(`${title(n.cardId)}: ${or(n.from, 'Unassigned')} → ${or(n.to, 'Unassigned')}`);
+      else if (n.field === 'Due date') lines['Deadline moved'].push(change);
+      else lines['Priority changed'].push(change);
+    }
+    for (const t of p.deleted.values()) lines.Deleted.push(t);
+    lines.Project = p.events;
+    const sections = SECTIONS.map(label => ({ label, lines: lines[label] })).filter(s => s.lines.length);
+    if (sections.length) out.push({ project: p.name || 'Unnamed project', sections });
+  }
+  return out.sort((a, b) => a.project.localeCompare(b.project));
+}
+
+function mountChanges(root) {
+  let alive = true, monday = weekOf(todayISO()).monday, rows = [], who = '', loadId = 0;
+  const heading = el('h1', { text: '' });
+  const range = el('p', { class: 'lede', text: '' });
+  const body = el('div', { class: 'changes-body' });
+  const person = el('select', { class: 'btn', id: 'changes-person', 'aria-label': 'Changed by' });
+  person.addEventListener('change', () => { who = person.value; render(); });
+  const next = el('button', { class: 'btn', type: 'button', text: 'Next week →', onclick: () => go(7) });
+  const screen = el('div', { class: 'screen report' },
+    el('div', { class: 'report-inner' },
+      el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
+      heading, range,
+      el('div', { class: 'people' },
+        el('button', { class: 'btn', type: 'button', text: '← Previous week', onclick: () => go(-7) }), next, person,
+        el('button', { class: 'btn btn-primary', type: 'button', text: 'Copy as text', onclick: () => textDialog({ title: heading.textContent, text: asText() }) })),
+      body));
+  root.replaceChildren(screen);
+
+  const shown = () => digest(who ? rows.filter(r => r.who === who) : rows);
+  function asText() {
+    const out = [`${heading.textContent} (${range.textContent})`, ''];
+    const groups = shown();
+    if (!groups.length) out.push('No recorded changes.');
+    for (const g of groups) {
+      out.push(g.project);
+      for (const s of g.sections) { out.push(`  ${s.label} (${s.lines.length})`); for (const l of s.lines) out.push('  - ' + l); }
+      out.push('');
+    }
+    return out.join('\n').trimEnd();
+  }
+  function render() {
+    const groups = shown();
+    body.replaceChildren(...groups.map(g => el('section', { class: 'changes-project' }, el('h2', { text: g.project }),
+      ...g.sections.map(s => el('div', { class: 'changes-section' }, el('h3', { class: 'group-title', text: `${s.label} · ${s.lines.length}` }),
+        el('ul', {}, ...s.lines.map(l => el('li', { text: l }))))))));
+    if (!groups.length) body.append(el('p', { class: 'empty', text: 'Nothing was recorded in this week. The change record began the day the Log was switched on.' }));
+  }
+  async function load() {
+    const mine = ++loadId, w = weekOf(monday);
+    heading.textContent = `Changes in week ${w.week} of ${w.year}`;
+    range.textContent = `${formatDate(monday)} to ${formatDate(addDays(monday, 6))}`;
+    next.disabled = addDays(monday, 7) > todayISO();
+    body.replaceChildren();
+    const clear = loaderAfter(body, () => el('p', { class: 'empty', text: 'Loading…' }));
+    const data = await run(store.weekChanges(monday));
+    clear();
+    if (!alive || mine !== loadId) return;
+    rows = data || [];
+    const people = [...new Set(rows.map(r => r.who).filter(Boolean))].sort();
+    if (!people.includes(who)) who = '';
+    person.replaceChildren(el('option', { value: '', text: 'Changed by anyone' }), ...people.map(p => el('option', { value: p, text: 'Changed by ' + p })));
+    person.value = who;
+    render();
+  }
+  function go(days) { monday = addDays(monday, days); load(); }
+  load();
+  return () => { alive = false; };
+}
+
+return { digest, mountChanges };
+})();
 const __main = (() => {
 const { store } = __store;
 const { nav } = __nav;
@@ -1645,6 +1840,7 @@ const { el, loaderAfter } = __ui;
 const { mountProjects } = __projects;
 const { mountCanvas } = __canvas;
 const { mountCompleted } = __completed;
+const { mountChanges } = __changes;
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 const app = document.getElementById('app');
@@ -1656,6 +1852,7 @@ function route() {
   const person = r.startsWith('a-') && ASSIGNEES.find(a => slug(a.id) === r.slice(2));
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });
   else if (r === 'completed' && store.me.admin) unmount = mountCompleted(app);
+  else if (r === 'changes' && store.me.admin) unmount = mountChanges(app);
   else unmount = r.startsWith('p-') ? mountCanvas(app, { kind: 'project', id: r.slice(2) }) : mountProjects(app);
 }
 
