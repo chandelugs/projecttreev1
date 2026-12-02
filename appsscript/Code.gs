@@ -467,6 +467,26 @@ function markSeen(items) {
   });
 }
 
+// One-time: run from the editor (choose markExistingTasksUnseen, then Run). Marks every task that
+// already has an assignee as "not yet seen", so tasks handed out before the mark existed are
+// covered too. Skipped: tasks that are Done, and tasks assigned to the person running this.
+function markExistingTasksUnseen() {
+  const me = me_();
+  need_(me.admin, 'Only an admin can run this.');
+  return locked_(function () {
+    const t = table_('Cards');
+    let marked = 0;
+    t.rows.forEach(function (r) {
+      if (r.type !== 'task' || !r.assignee || r.status === 'done' || r.assignee === me.name || bool_(r.unseen)) return;
+      setCell_(t, r._row, 'unseen', true);
+      marked++;
+    });
+    const message = marked + ' task' + (marked === 1 ? '' : 's') + ' marked as not yet seen.' + (me.name ? '' : ' Your own account has no name set, so your own tasks were marked too.');
+    Logger.log(message);
+    return message;
+  });
+}
+
 // Admin-only: every Log row for the seven days starting on the given Monday (yyyy-MM-dd).
 function weekChanges(start) {
   need_(me_().admin, 'Only an admin can see weekly changes.');
