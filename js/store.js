@@ -12,7 +12,7 @@ const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 let leaving = false;
 if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
 // Calls that are safe to repeat.
-const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView'];
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView', 'getCard'];
 const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
@@ -31,7 +31,9 @@ const touchCards = (pid, fn) => {
 };
 const remoteStore = {
   remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
-  async init() { bootCache = await call('boot'); this.me = bootCache.me; },
+  // api 2 and up: the server accepts a save holding only the changed fields, and offers getCard.
+  api: 1,
+  async init() { bootCache = await call('boot'); this.me = bootCache.me; this.api = bootCache.api || 1; },
   async listProjects() {
     const data = bootCache || await call('boot');
     bootCache = null;
@@ -54,9 +56,11 @@ const remoteStore = {
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
   async saveCard(pid, card) {
     const { projectName, ...rest } = card;
-    touchCards(pid, cards => cards.filter(c => c.id !== rest.id).concat({ ...rest }));
+    touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
+  // The newest saved copy of one card; null if it no longer exists.
+  async getCard(pid, id) { return this.api >= 2 ? call('getCard', pid, id) : undefined; },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
   async completedTasks() { return call('completedTasks'); },
   async saveView(key, view) { if (cache.loads[key]) cache.loads[key].view = JSON.parse(JSON.stringify(view)); return call('saveView', key, view); },
@@ -93,7 +97,8 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true },
+  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true }, api: 2,
+  async getCard() { return undefined; },
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
   async listProjects() { return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) })); },
   peekProjects() { return null; },
@@ -134,6 +139,7 @@ const localStore = {
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
+    if (before) card = { ...before, ...card };
     card.kind = before ? before.kind || '' : '';
     // Record the day a card first reaches Done; clear it if the card is reopened.
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';

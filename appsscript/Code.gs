@@ -192,7 +192,7 @@ function boot() {
     out.summary = summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today);
     return out;
   });
-  return { me: me, projects: projects };
+  return { me: me, projects: projects, api: 2 };
 }
 
 function createProject(name) {
@@ -344,22 +344,27 @@ function loadAssignee(name) {
 function saveCard(pid, card) {
   const me = me_();
   card = card || {};
-  need_(String(card.title || '').trim(), 'Give the card a title.');
-  need_(CARD_TYPES.indexOf(card.type) >= 0, 'Unknown card type.');
   return locked_(function () {
     const project = table_('Projects').rows.filter(function (r) { return r.id === pid; })[0];
     need_(project, 'That project no longer exists.');
     const t = table_('Cards');
     const existing = card.id ? t.rows.filter(function (r) { return r.id === card.id && r.projectId === pid; })[0] : null;
     if (!existing) need_(me.canCreate, 'You do not have permission to add cards. Ask an admin.');
+    // For an existing card the incoming object may hold only the fields that changed: start from
+    // what is saved and lay the changes over it, so nobody else's edits to other fields are lost.
     const row = {};
+    if (existing) Object.keys(existing).forEach(function (k) { if (k !== '_row') row[k] = existing[k]; });
     Object.keys(card).forEach(function (k) { if (k !== '_row' && k !== 'projectName') row[k] = card[k]; });
+    need_(String(row.title || '').trim(), 'Give the card a title.');
+    if (!existing) need_(CARD_TYPES.indexOf(card.type) >= 0, 'Unknown card type.');
     row.id = existing ? existing.id : (/^[a-z0-9]{8,16}$/.test(String(card.id || '')) ? card.id : Utilities.getUuid().slice(0, 8));
     row.type = existing ? existing.type : card.type;
     row.kind = existing ? existing.kind || '' : '';   // only the server creates Documentation cards
-    row.links = cleanLinks_(card.links);
+    row.links = cleanLinks_(row.links);
     row.projectId = pid;
-    row.requirements = (card.type === 'task' && card.requirements ? card.requirements : []).join(',');
+    if (row.type !== 'task') row.requirements = '';
+    else if (Object.prototype.toString.call(row.requirements) === '[object Array]') row.requirements = row.requirements.join(',');
+    else row.requirements = String(row.requirements || '');
     // Record the day a card first reaches Done; clear it if the card is reopened.
     row.completedAt = row.status === 'done' ? ((existing && existing.status === 'done' && existing.completedAt) || today_()) : '';
     row.updatedAt = new Date();
@@ -404,6 +409,14 @@ function completedTasks() {
       return { id: r.id, title: r.title, assignee: r.assignee || '', projectName: names[r.projectId],
         completedAt: r.completedAt || r.updatedAt || '', approx: !r.completedAt };
     });
+}
+
+// The newest saved copy of one card, or null if it has been deleted. Used when an edit
+// dialog opens, so the form starts from current values.
+function getCard(pid, id) {
+  me_();
+  const r = table_('Cards').rows.filter(function (x) { return x.id === id && x.projectId === pid; })[0];
+  return r ? toCard_(r) : null;
 }
 
 function deleteCard(pid, id) {

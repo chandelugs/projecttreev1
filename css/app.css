@@ -164,6 +164,10 @@ button, input, select { font: inherit; color: inherit; }
 .field label.check input { width: 18px; height: 18px; min-height: 0; flex: none; }
 .field-label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .form-error { color: var(--danger); font-weight: 500; }
+.modal p.form-note { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.sync { display: flex; align-items: center; gap: 6px; }
+.sync-status { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sync-status.stale { color: var(--danger); font-weight: 600; }
 .field select:disabled { opacity: .6; }
 
 /* Dialogs */

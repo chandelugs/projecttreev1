@@ -142,65 +142,87 @@ export function projectEditor(project) {
 
 // Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
 // ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
-// Resolves {action:'save', card} | {action:'delete'} | null.
+// ctx.latest, if given, is a promise for the newest saved copy of the card (null if it has
+// been deleted): when it arrives, every field the person has not touched is brought up to date.
+// Resolves {action:'save', card, changed} | {action:'delete'} | null, where "changed" holds
+// only the fields this person altered, so a save never overwrites someone else's edit elsewhere.
 export function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
-    const inputs = {};
+    let base = card, closed = false;
+    const readers = {}, setters = {}, dirty = new Set();
     const grid = el('div', { class: 'modal-grid' });
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    const note = el('p', { class: 'form-note', role: 'status', hidden: true });
     const fail = message => { error.textContent = message; error.hidden = false; };
     const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.kind === 'links' && ctx.hideLinks));
+    let titleInput = null;
     for (const f of fields) {
       const id = 'card-field-' + f.id;
       const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
+      const touch = () => dirty.add(f.id);
+      wrap.addEventListener('input', touch);
+      wrap.addEventListener('change', touch);
       if (f.kind === 'links') {
-        const current = new Set(card[f.id] || []);
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
         if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'No requirements in this project yet.' }));
         for (const r of ctx.requirements || []) {
           const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
-          box.checked = current.has(r.id);
           list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
         }
-        inputs[f.id] = list;
+        setters[f.id] = v => { const on = new Set(v || []); for (const b of list.querySelectorAll('input')) b.checked = on.has(b.value); };
+        readers[f.id] = () => [...list.querySelectorAll('input:checked')].map(b => b.value);
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
       } else if (f.kind === 'urls') {
-        // One row per link: a name and an https:// address.
         const rows = el('div', { class: 'url-rows' });
+        let serial = 0;
         const addRow = (link = { label: '', url: '' }) => {
-          const n = rows.children.length + '-' + Date.now();
+          const n = ++serial;
           const label = el('input', { type: 'text', id: id + '-label-' + n, class: 'url-label', placeholder: 'Name, e.g. Drive folder', 'aria-label': 'Link name', autocomplete: 'off' });
           const url = el('input', { type: 'url', id: id + '-url-' + n, class: 'url-address', placeholder: 'https://…', 'aria-label': 'Link address', autocomplete: 'off' });
           label.value = link.label; url.value = link.url;
           const row = el('div', { class: 'url-row' }, label, url);
-          row.append(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Remove', 'aria-label': 'Remove this link', onclick: () => row.remove() }));
+          row.append(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Remove', 'aria-label': 'Remove this link', onclick: () => { row.remove(); touch(); } }));
           rows.append(row);
           return label;
         };
-        parseLinks(card[f.id]).forEach(addRow);
-        inputs[f.id] = rows;
+        setters[f.id] = v => { rows.replaceChildren(); parseLinks(v).forEach(addRow); };
+        readers[f.id] = () => {
+          const links = [...rows.children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
+          const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
+          if (bad) throw new Error('Each link needs an address starting with https:' + '/' + '/. Check “' + (bad.label || bad.url || 'the empty one') + '”.');
+          return formatLinks(links);
+        };
         wrap.append(el('span', { class: 'field-label', text: f.label }), rows,
-          el('button', { class: 'btn add-link', type: 'button', text: 'Add link', onclick: () => addRow().focus() }));
+          el('button', { class: 'btn add-link', type: 'button', text: 'Add link', onclick: () => { touch(); addRow().focus(); } }));
       } else {
         let input;
         if (f.kind === 'select') {
           input = el('select', { id, disabled: !!f.fixed });
           if (f.optional) input.append(el('option', { value: '', text: f.optional }));
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
-          // Keep a value that is no longer in the list rather than silently dropping it.
-          if (card[f.id] && !f.options.some(o => o.id === card[f.id])) input.append(el('option', { value: card[f.id], text: card[f.id] }));
-        } else if (f.kind === 'textarea') {
-          input = el('textarea', { id, rows: '3' });
+          setters[f.id] = v => {
+            v = v ?? f.default ?? '';
+            if (v && ![...input.options].some(o => o.value === v)) input.append(el('option', { value: v, text: v }));
+            input.value = v;
+          };
+          readers[f.id] = () => input.value.trim();
         } else if (f.kind === 'date') {
-          // A plain text box, so the format is DD/MM/YYYY on every device.
           input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
+          setters[f.id] = v => { input.value = formatDate(v); };
+          readers[f.id] = () => {
+            const iso = parseDate(input.value);
+            if (iso === null) { input.focus(); throw new Error(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); }
+            return iso;
+          };
         } else {
-          input = el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
+          input = f.kind === 'textarea' ? el('textarea', { id, rows: '3' }) : el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
+          setters[f.id] = v => { input.value = v ?? f.default ?? ''; };
+          readers[f.id] = () => input.value.trim();
         }
-        input.value = f.kind === 'date' ? formatDate(card[f.id]) : card[f.id] ?? f.default ?? '';
-        inputs[f.id] = input;
+        if (f.id === 'title') titleInput = input;
         wrap.append(el('label', { for: id, text: f.label }), input);
       }
+      setters[f.id](card[f.id]);
       grid.append(wrap);
     }
     const typeLabel = isDocumentation(card) ? 'Documentation' : (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
@@ -209,30 +231,34 @@ export function cardEditor(card, isNew, ctx = {}) {
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
-      el('h2', { text: heading }), grid, error,
+      el('h2', { text: heading }), note, grid, error,
       el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
-    const done = v => { close(); resolve(v); };
+    const done = v => { closed = true; close(); resolve(v); };
+    const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);
+    if (ctx.latest) ctx.latest.then(latest => {
+      if (closed || latest === undefined) return;
+      if (latest === null) { fail('Someone else has deleted this card. Close this dialog.'); save.disabled = true; del.disabled = true; return; }
+      let updated = false;
+      for (const f of fields) {
+        if (dirty.has(f.id) || same(latest[f.id], base[f.id])) continue;
+        setters[f.id](latest[f.id]); updated = true;
+      }
+      base = { ...base, ...latest };
+      if (updated) { note.textContent = 'This card was changed by someone else since your screen last refreshed. The form now shows the latest version.'; note.hidden = false; }
+    }, () => {});
     modal.addEventListener('submit', e => {
       e.preventDefault();
-      const next = { ...card };
-      for (const f of fields) {
-        if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
-        else if (f.kind === 'urls') {
-          const links = [...inputs[f.id].children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
-          const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
-          if (bad) { fail('Each link needs an address starting with https://. Check “' + (bad.label || bad.url || 'the empty one') + '”.'); return; }
-          next[f.id] = formatLinks(links);
+      const changed = {};
+      try {
+        for (const f of fields) {
+          const value = readers[f.id]();
+          if (isNew || (dirty.has(f.id) && !same(value, base[f.id]))) changed[f.id] = value;
         }
-        else if (f.kind === 'date') {
-          const iso = parseDate(inputs[f.id].value);
-          if (iso === null) { fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); inputs[f.id].focus(); return; }
-          next[f.id] = iso;
-        }
-        else next[f.id] = inputs[f.id].value.trim();
-      }
-      if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }
-      done({ action: 'save', card: next });
+      } catch (err) { fail(err.message); return; }
+      const next = { ...base, ...changed };
+      if (!next.title) { fail('Give the card a title.'); if (titleInput) titleInput.focus(); return; }
+      done({ action: 'save', card: next, changed, base });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));
@@ -240,6 +266,6 @@ export function cardEditor(card, isNew, ctx = {}) {
       if (del.classList.contains('armed')) return done({ action: 'delete' });
       del.classList.add('armed'); del.textContent = 'Confirm delete';
     });
-    inputs.title.focus();
+    if (titleInput) titleInput.focus();
   });
 }

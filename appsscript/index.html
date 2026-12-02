@@ -171,6 +171,10 @@ button, input, select { font: inherit; color: inherit; }
 .field label.check input { width: 18px; height: 18px; min-height: 0; flex: none; }
 .field-label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .form-error { color: var(--danger); font-weight: 500; }
+.modal p.form-note { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.sync { display: flex; align-items: center; gap: 6px; }
+.sync-status { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sync-status.stale { color: var(--danger); font-weight: 600; }
 .field select:disabled { opacity: .6; }
 
 /* Dialogs */
@@ -553,59 +557,81 @@ function projectEditor(project) {
 
 function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
-    const inputs = {};
+    let base = card, closed = false;
+    const readers = {}, setters = {}, dirty = new Set();
     const grid = el('div', { class: 'modal-grid' });
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+    const note = el('p', { class: 'form-note', role: 'status', hidden: true });
     const fail = message => { error.textContent = message; error.hidden = false; };
     const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.kind === 'links' && ctx.hideLinks));
+    let titleInput = null;
     for (const f of fields) {
       const id = 'card-field-' + f.id;
       const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
+      const touch = () => dirty.add(f.id);
+      wrap.addEventListener('input', touch);
+      wrap.addEventListener('change', touch);
       if (f.kind === 'links') {
-        const current = new Set(card[f.id] || []);
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
         if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'No requirements in this project yet.' }));
         for (const r of ctx.requirements || []) {
           const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
-          box.checked = current.has(r.id);
           list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
         }
-        inputs[f.id] = list;
+        setters[f.id] = v => { const on = new Set(v || []); for (const b of list.querySelectorAll('input')) b.checked = on.has(b.value); };
+        readers[f.id] = () => [...list.querySelectorAll('input:checked')].map(b => b.value);
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
       } else if (f.kind === 'urls') {
         const rows = el('div', { class: 'url-rows' });
+        let serial = 0;
         const addRow = (link = { label: '', url: '' }) => {
-          const n = rows.children.length + '-' + Date.now();
+          const n = ++serial;
           const label = el('input', { type: 'text', id: id + '-label-' + n, class: 'url-label', placeholder: 'Name, e.g. Drive folder', 'aria-label': 'Link name', autocomplete: 'off' });
           const url = el('input', { type: 'url', id: id + '-url-' + n, class: 'url-address', placeholder: 'https://…', 'aria-label': 'Link address', autocomplete: 'off' });
           label.value = link.label; url.value = link.url;
           const row = el('div', { class: 'url-row' }, label, url);
-          row.append(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Remove', 'aria-label': 'Remove this link', onclick: () => row.remove() }));
+          row.append(el('button', { class: 'btn btn-quiet', type: 'button', text: 'Remove', 'aria-label': 'Remove this link', onclick: () => { row.remove(); touch(); } }));
           rows.append(row);
           return label;
         };
-        parseLinks(card[f.id]).forEach(addRow);
-        inputs[f.id] = rows;
+        setters[f.id] = v => { rows.replaceChildren(); parseLinks(v).forEach(addRow); };
+        readers[f.id] = () => {
+          const links = [...rows.children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
+          const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
+          if (bad) throw new Error('Each link needs an address starting with https:' + '/' + '/. Check “' + (bad.label || bad.url || 'the empty one') + '”.');
+          return formatLinks(links);
+        };
         wrap.append(el('span', { class: 'field-label', text: f.label }), rows,
-          el('button', { class: 'btn add-link', type: 'button', text: 'Add link', onclick: () => addRow().focus() }));
+          el('button', { class: 'btn add-link', type: 'button', text: 'Add link', onclick: () => { touch(); addRow().focus(); } }));
       } else {
         let input;
         if (f.kind === 'select') {
           input = el('select', { id, disabled: !!f.fixed });
           if (f.optional) input.append(el('option', { value: '', text: f.optional }));
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
-          if (card[f.id] && !f.options.some(o => o.id === card[f.id])) input.append(el('option', { value: card[f.id], text: card[f.id] }));
-        } else if (f.kind === 'textarea') {
-          input = el('textarea', { id, rows: '3' });
+          setters[f.id] = v => {
+            v = v ?? f.default ?? '';
+            if (v && ![...input.options].some(o => o.value === v)) input.append(el('option', { value: v, text: v }));
+            input.value = v;
+          };
+          readers[f.id] = () => input.value.trim();
         } else if (f.kind === 'date') {
           input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
+          setters[f.id] = v => { input.value = formatDate(v); };
+          readers[f.id] = () => {
+            const iso = parseDate(input.value);
+            if (iso === null) { input.focus(); throw new Error(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); }
+            return iso;
+          };
         } else {
-          input = el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
+          input = f.kind === 'textarea' ? el('textarea', { id, rows: '3' }) : el('input', { id, type: 'text', required: !!f.required, autocomplete: 'off' });
+          setters[f.id] = v => { input.value = v ?? f.default ?? ''; };
+          readers[f.id] = () => input.value.trim();
         }
-        input.value = f.kind === 'date' ? formatDate(card[f.id]) : card[f.id] ?? f.default ?? '';
-        inputs[f.id] = input;
+        if (f.id === 'title') titleInput = input;
         wrap.append(el('label', { for: id, text: f.label }), input);
       }
+      setters[f.id](card[f.id]);
       grid.append(wrap);
     }
     const typeLabel = isDocumentation(card) ? 'Documentation' : (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
@@ -614,30 +640,34 @@ function cardEditor(card, isNew, ctx = {}) {
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
-      el('h2', { text: heading }), grid, error,
+      el('h2', { text: heading }), note, grid, error,
       el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
-    const done = v => { close(); resolve(v); };
+    const done = v => { closed = true; close(); resolve(v); };
+    const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);
+    if (ctx.latest) ctx.latest.then(latest => {
+      if (closed || latest === undefined) return;
+      if (latest === null) { fail('Someone else has deleted this card. Close this dialog.'); save.disabled = true; del.disabled = true; return; }
+      let updated = false;
+      for (const f of fields) {
+        if (dirty.has(f.id) || same(latest[f.id], base[f.id])) continue;
+        setters[f.id](latest[f.id]); updated = true;
+      }
+      base = { ...base, ...latest };
+      if (updated) { note.textContent = 'This card was changed by someone else since your screen last refreshed. The form now shows the latest version.'; note.hidden = false; }
+    }, () => {});
     modal.addEventListener('submit', e => {
       e.preventDefault();
-      const next = { ...card };
-      for (const f of fields) {
-        if (f.kind === 'links') next[f.id] = [...inputs[f.id].querySelectorAll('input:checked')].map(b => b.value);
-        else if (f.kind === 'urls') {
-          const links = [...inputs[f.id].children].map(r => ({ label: r.querySelector('.url-label').value.trim(), url: r.querySelector('.url-address').value.trim() })).filter(l => l.label || l.url);
-          const bad = links.find(l => !/^https:\/\/\S+$/.test(l.url));
-          if (bad) { fail('Each link needs an address starting with https://. Check “' + (bad.label || bad.url || 'the empty one') + '”.'); return; }
-          next[f.id] = formatLinks(links);
+      const changed = {};
+      try {
+        for (const f of fields) {
+          const value = readers[f.id]();
+          if (isNew || (dirty.has(f.id) && !same(value, base[f.id]))) changed[f.id] = value;
         }
-        else if (f.kind === 'date') {
-          const iso = parseDate(inputs[f.id].value);
-          if (iso === null) { fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2026.`); inputs[f.id].focus(); return; }
-          next[f.id] = iso;
-        }
-        else next[f.id] = inputs[f.id].value.trim();
-      }
-      if (!next.title) { fail('Give the card a title.'); inputs.title.focus(); return; }
-      done({ action: 'save', card: next });
+      } catch (err) { fail(err.message); return; }
+      const next = { ...base, ...changed };
+      if (!next.title) { fail('Give the card a title.'); if (titleInput) titleInput.focus(); return; }
+      done({ action: 'save', card: next, changed, base });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));
@@ -645,7 +675,7 @@ function cardEditor(card, isNew, ctx = {}) {
       if (del.classList.contains('armed')) return done({ action: 'delete' });
       del.classList.add('armed'); del.textContent = 'Confirm delete';
     });
-    inputs.title.focus();
+    if (titleInput) titleInput.focus();
   });
 }
 
@@ -659,7 +689,7 @@ const remote = typeof google !== 'undefined' && !!(google.script && google.scrip
 const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 let leaving = false;
 if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
-const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView'];
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView', 'getCard'];
 const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
@@ -676,7 +706,8 @@ const touchCards = (pid, fn) => {
 };
 const remoteStore = {
   remote: true, viewSaveDelay: 1500, me: { email: '', admin: false, canCreate: false },
-  async init() { bootCache = await call('boot'); this.me = bootCache.me; },
+  api: 1,
+  async init() { bootCache = await call('boot'); this.me = bootCache.me; this.api = bootCache.api || 1; },
   async listProjects() {
     const data = bootCache || await call('boot');
     bootCache = null;
@@ -698,9 +729,10 @@ const remoteStore = {
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
   async saveCard(pid, card) {
     const { projectName, ...rest } = card;
-    touchCards(pid, cards => cards.filter(c => c.id !== rest.id).concat({ ...rest }));
+    touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
+  async getCard(pid, id) { return this.api >= 2 ? call('getCard', pid, id) : undefined; },
   async deleteCard(pid, id) { touchCards(pid, cards => cards.filter(c => c.id !== id)); return call('deleteCard', pid, id); },
   async completedTasks() { return call('completedTasks'); },
   async saveView(key, view) { if (cache.loads[key]) cache.loads[key].view = JSON.parse(JSON.stringify(view)); return call('saveView', key, view); },
@@ -737,7 +769,8 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true },
+  remote: false, viewSaveDelay: 400, me: { email: '', admin: true, canCreate: true }, api: 2,
+  async getCard() { return undefined; },
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
   async listProjects() { return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) })); },
   peekProjects() { return null; },
@@ -777,6 +810,7 @@ const localStore = {
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
+    if (before) card = { ...before, ...card };
     card.kind = before ? before.kind || '' : '';
     card.completedAt = card.status === 'done' ? (before && before.status === 'done' && before.completedAt) || todayISO() : '';
     if (i >= 0) list[i] = { ...card }; else list.push({ ...card });
@@ -992,6 +1026,7 @@ const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderA
 const { todoText } = __report;
 const { nav } = __nav;
 const MIN_W = 180, MAX_W = 640;
+const REFRESH_MS = 30000;
 const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270, LABEL_H = 52;
 const SVGNS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -1034,6 +1069,16 @@ function mountCanvas(root, source) {
   const groupSelect = el('select', { class: 'btn', id: 'group-by', 'aria-label': 'Group by' }, el('option', { value: '', text: 'Group by…' }),
     ...groupKeys.map(k => el('option', { value: k, text: k[0].toUpperCase() + k.slice(1) })));
   groupSelect.addEventListener('change', () => { const k = groupSelect.value; groupSelect.value = ''; if (k) commands.group(k); });
+  let lastSync = 0, syncFailed = false;
+  const syncStatus = el('span', { class: 'sync-status', role: 'status' });
+  function showSync() {
+    if (!lastSync) { syncStatus.textContent = ''; return; }
+    const s = Math.round((Date.now() - lastSync) / 1000);
+    const ago = s < 5 ? 'just now' : s < 60 ? s + 's ago' : Math.floor(s / 60) + ' min ago';
+    const stale = syncFailed || s > REFRESH_MS / 1000 * 3;
+    syncStatus.textContent = syncFailed ? 'Refresh failed · last updated ' + ago : (stale ? 'Last updated ' : 'Updated ') + ago;
+    syncStatus.classList.toggle('stale', stale);
+  }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
@@ -1053,7 +1098,8 @@ function mountCanvas(root, source) {
       el('div', { class: 'topbar-group' },
         btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
         btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
-        btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards'))),
+        btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards')),
+      store.remote ? el('div', { class: 'topbar-group sync' }, syncStatus, btn('Refresh', () => refresh(true), '', 'Refresh now')) : null),
     viewport);
   root.replaceChildren(screen);
 
@@ -1223,7 +1269,8 @@ function mountCanvas(root, source) {
   async function editCard(id) {
     const card = cards.get(id);
     if (!card) return;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee });
+    const latest = store.getCard(card.projectId, id).catch(() => undefined);
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest });
     if (!result || !alive) return;
     if (result.action === 'delete') {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
@@ -1237,16 +1284,22 @@ function mountCanvas(root, source) {
     const saved = { ...result.card, projectId: card.projectId };
     if (card.kind) saved.kind = card.kind;
     if (card.projectName) saved.projectName = card.projectName;
+    const changedKeys = Object.keys(result.changed);
+    const payload = store.api >= 2 ? { id, type: card.type, ...result.changed } : saved;
+    if (!changedKeys.length) {
+      if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncLinks(); }
+      return;
+    }
     const pos = view.positions[id];
     const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
-      commit(store.saveCard(card.projectId, saved), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
+      commit(store.saveCard(card.projectId, payload), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
       return;
     }
     cards.set(id, saved);
     renderCard(saved); syncLinks();
-    commit(store.saveCard(card.projectId, saved), 'Card saved', undo);
+    commit(store.saveCard(card.projectId, payload), 'Card saved', undo);
   }
 
   /* ---------- selection ---------- */
@@ -1473,6 +1526,7 @@ function mountCanvas(root, source) {
     const data = cached ? await load().catch(() => null) : await run(load());
     clear();
     if (!alive) return;
+    if (data) { lastSync = Date.now(); showSync(); }
     if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); } return; }
     if (!data) { nav.go('projects'); return; }
     show(data);
@@ -1496,17 +1550,33 @@ function mountCanvas(root, source) {
     });
   }
 
-  const poll = store.remote ? setInterval(async () => {
-    if (document.hidden || gesture || anim || pending || document.querySelector('.backdrop')) return;
+  let refreshing = false;
+  async function refresh(manual) {
+    if (refreshing || pending || document.querySelector('.backdrop')) return;
+    if (!manual && (document.hidden || gesture || anim)) return;
+    refreshing = true;
     const startEpoch = epoch;
     try {
-      const data = await load();
-      if (alive && data && !gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) applyCards(data.cards);
-    } catch {}
-  }, 30000) : 0;
+      const data = await (manual ? run(load()) : load());
+      if (!alive) return;
+      if (!data) { syncFailed = true; return; }
+      if (!gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) {
+        title.textContent = data.project.name; projects = data.projects || projects;
+        applyCards(data.cards);
+      }
+      lastSync = Date.now(); syncFailed = false;
+    } catch { syncFailed = true; }
+    finally { refreshing = false; showSync(); }
+  }
+  const poll = store.remote ? setInterval(() => refresh(false), REFRESH_MS) : 0;
+  const ticker = store.remote ? setInterval(showSync, 5000) : 0;
+  const onVisible = () => { if (!document.hidden && store.remote) refresh(false); };
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('focus', onVisible);
 
   return () => {
-    alive = false; stopAnim(); clearInterval(poll);
+    alive = false; stopAnim(); clearInterval(poll); clearInterval(ticker);
+    document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible);
     document.removeEventListener('keydown', onKey);
     clearTimeout(saveTimer);
     if (cards.size || view.camera) { view.camera = { ...cam }; store.saveView(viewKey, view).catch(() => {}); }

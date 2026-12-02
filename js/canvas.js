@@ -5,6 +5,8 @@ import { todoText } from './report.js';
 import { nav } from './nav.js';
 
 const MIN_W = 180, MAX_W = 640;
+// How often an open canvas fetches other people's changes.
+const REFRESH_MS = 30000;
 const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270, LABEL_H = 52;
 const SVGNS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -52,6 +54,18 @@ export function mountCanvas(root, source) {
   const groupSelect = el('select', { class: 'btn', id: 'group-by', 'aria-label': 'Group by' }, el('option', { value: '', text: 'Group by…' }),
     ...groupKeys.map(k => el('option', { value: k, text: k[0].toUpperCase() + k.slice(1) })));
   groupSelect.addEventListener('change', () => { const k = groupSelect.value; groupSelect.value = ''; if (k) commands.group(k); });
+  // "Updated 20s ago", so it is clear how current the screen is. Turns red when a refresh
+  // is overdue or has failed.
+  let lastSync = 0, syncFailed = false;
+  const syncStatus = el('span', { class: 'sync-status', role: 'status' });
+  function showSync() {
+    if (!lastSync) { syncStatus.textContent = ''; return; }
+    const s = Math.round((Date.now() - lastSync) / 1000);
+    const ago = s < 5 ? 'just now' : s < 60 ? s + 's ago' : Math.floor(s / 60) + ' min ago';
+    const stale = syncFailed || s > REFRESH_MS / 1000 * 3;
+    syncStatus.textContent = syncFailed ? 'Refresh failed · last updated ' + ago : (stale ? 'Last updated ' : 'Updated ') + ago;
+    syncStatus.classList.toggle('stale', stale);
+  }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
@@ -71,7 +85,8 @@ export function mountCanvas(root, source) {
       el('div', { class: 'topbar-group' },
         btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
         btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
-        btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards'))),
+        btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards')),
+      store.remote ? el('div', { class: 'topbar-group sync' }, syncStatus, btn('Refresh', () => refresh(true), '', 'Refresh now')) : null),
     viewport);
   root.replaceChildren(screen);
 
@@ -246,7 +261,8 @@ export function mountCanvas(root, source) {
   async function editCard(id) {
     const card = cards.get(id);
     if (!card) return;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee });
+    const latest = store.getCard(card.projectId, id).catch(() => undefined);
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest });
     if (!result || !alive) return;
     if (result.action === 'delete') {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
@@ -260,16 +276,24 @@ export function mountCanvas(root, source) {
     const saved = { ...result.card, projectId: card.projectId };
     if (card.kind) saved.kind = card.kind;
     if (card.projectName) saved.projectName = card.projectName;
+    // Send only what this person changed, so edits others made to the rest of the card survive.
+    // (An older server needs the whole card, as before.)
+    const changedKeys = Object.keys(result.changed);
+    const payload = store.api >= 2 ? { id, type: card.type, ...result.changed } : saved;
+    if (!changedKeys.length) {
+      if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncLinks(); }
+      return;
+    }
     const pos = view.positions[id];
     const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
-      commit(store.saveCard(card.projectId, saved), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
+      commit(store.saveCard(card.projectId, payload), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
       return;
     }
     cards.set(id, saved);
     renderCard(saved); syncLinks();
-    commit(store.saveCard(card.projectId, saved), 'Card saved', undo);
+    commit(store.saveCard(card.projectId, payload), 'Card saved', undo);
   }
 
   /* ---------- selection ---------- */
@@ -503,6 +527,7 @@ export function mountCanvas(root, source) {
     const data = cached ? await load().catch(() => null) : await run(load());
     clear();
     if (!alive) return;
+    if (data) { lastSync = Date.now(); showSync(); }
     if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); } return; }
     if (!data) { nav.go('projects'); return; }
     show(data);
@@ -529,17 +554,36 @@ export function mountCanvas(root, source) {
   }
 
   // The shared backend has no live push, so pick up teammates' changes periodically.
-  const poll = store.remote ? setInterval(async () => {
-    if (document.hidden || gesture || anim || pending || document.querySelector('.backdrop')) return;
+  // Automatic refreshes wait while the tab is hidden, a drag or animation is under way, a save is
+  // in flight or a dialog is open. The Refresh button skips all but the last two.
+  let refreshing = false;
+  async function refresh(manual) {
+    if (refreshing || pending || document.querySelector('.backdrop')) return;
+    if (!manual && (document.hidden || gesture || anim)) return;
+    refreshing = true;
     const startEpoch = epoch;
     try {
-      const data = await load();
-      if (alive && data && !gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) applyCards(data.cards);
-    } catch {}
-  }, 30000) : 0;
+      const data = await (manual ? run(load()) : load());
+      if (!alive) return;
+      if (!data) { syncFailed = true; return; }
+      if (!gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) {
+        title.textContent = data.project.name; projects = data.projects || projects;
+        applyCards(data.cards);
+      }
+      lastSync = Date.now(); syncFailed = false;
+    } catch { syncFailed = true; }
+    finally { refreshing = false; showSync(); }
+  }
+  const poll = store.remote ? setInterval(() => refresh(false), REFRESH_MS) : 0;
+  const ticker = store.remote ? setInterval(showSync, 5000) : 0;
+  // Coming back to the tab is when stale data is most likely, so refresh at once.
+  const onVisible = () => { if (!document.hidden && store.remote) refresh(false); };
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('focus', onVisible);
 
   return () => {
-    alive = false; stopAnim(); clearInterval(poll);
+    alive = false; stopAnim(); clearInterval(poll); clearInterval(ticker);
+    document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible);
     document.removeEventListener('keydown', onKey);
     clearTimeout(saveTimer);
     if (cards.size || view.camera) { view.camera = { ...cam }; store.saveView(viewKey, view).catch(() => {}); }
