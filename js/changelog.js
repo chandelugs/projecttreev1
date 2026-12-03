@@ -4,9 +4,11 @@
 // "api" is set when the entry also needs the server (Code.gs) at that level to be deployed.
 
 // The server level the newest features need. Keep in step with boot() in appsscript/Code.gs.
-export const SERVER_API = 4;
+export const SERVER_API = 5;
 
 export const CHANGELOG = [
+  { version: 35, date: '2026-12-03', api: 5, items: [['Added', 'History on each person’s canvas: what they changed, and what others changed on their tasks.'], ['Changed', 'A task that is hidden when marked Done now says where to find it.'], ['Changed', 'The Log tab warns before it is edited by hand.']],
+    use: 'Press “My history” to find and reopen anything you changed in the last 30 days. Admins can page further back.' },
   { version: 34, date: '2026-12-03', items: [['Added', '“Hide completed” on a person’s canvas.'], ['Fixed', 'Long column headings (such as project names) overlapped; they now wrap.']],
     use: 'Hiding completed tasks redoes the current Group by or Sort without them, so no gaps are left. The choice is remembered.' },
   { version: 33, date: '2026-12-03', items: [['Added', 'Order projects A to Z on the Project Tree page.']],

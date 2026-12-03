@@ -237,6 +237,16 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 .modal p.changelog-use { color: var(--muted); font-size: 13.5px; }
 .changelog-use b { color: var(--ink); font-weight: 600; }
 
+/* History */
+.history-list { gap: 4px; }
+.history-day { margin: 12px 0 2px; font: 600 13px/1.3 var(--font-body); color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; font-variant-numeric: tabular-nums; }
+.history-row { display: flex; gap: 12px; align-items: baseline; padding: 3px 0; }
+.history-time { flex: none; width: 44px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.history-what { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; }
+.history-project { color: var(--muted); font-size: 12.5px; }
+.history-change { flex-basis: 100%; font-size: 13.5px; overflow-wrap: anywhere; }
+.modal p.history-status { font-size: 13px; }
+
 /* Dialogs */
 .backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(10,14,20,.45); display: grid; place-items: center; padding: 16px; opacity: 0; transition: opacity 200ms ease-out; }
 .backdrop.show { opacity: 1; }
@@ -496,9 +506,11 @@ return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, P
 })();
 const __changelog = (() => {
 
-const SERVER_API = 4;
+const SERVER_API = 5;
 
 const CHANGELOG = [
+  { version: 35, date: '2026-12-03', api: 5, items: [['Added', 'History on each person’s canvas: what they changed, and what others changed on their tasks.'], ['Changed', 'A task that is hidden when marked Done now says where to find it.'], ['Changed', 'The Log tab warns before it is edited by hand.']],
+    use: 'Press “My history” to find and reopen anything you changed in the last 30 days. Admins can page further back.' },
   { version: 34, date: '2026-12-03', items: [['Added', '“Hide completed” on a person’s canvas.'], ['Fixed', 'Long column headings (such as project names) overlapped; they now wrap.']],
     use: 'Hiding completed tasks redoes the current Group by or Sort without them, so no gaps are left. The choice is remembered.' },
   { version: 33, date: '2026-12-03', items: [['Added', 'Order projects A to Z on the Project Tree page.']],
@@ -1023,7 +1035,7 @@ const remote = typeof google !== 'undefined' && !!(google.script && google.scrip
 const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 let leaving = false;
 if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
-const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView', 'getCard'];
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView', 'getCard', 'personHistory', 'weekChanges'];
 const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
@@ -1076,6 +1088,7 @@ const remoteStore = {
     }
     return call('markSeen', items);
   },
+  async history(name, mode, page) { return call('personHistory', name, mode, page); },
   async markUnseen(items) {
     for (const it of items) for (const key of Object.keys(cache.loads)) {
       const c = cache.loads[key].cards.find(x => x.id === it.id);
@@ -1121,8 +1134,9 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 4, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 5, unseen: {},
   async weekChanges() { return []; },
+  async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
     for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.type === 'task' && c.assignee) c.unseen = true; }
     persist();
@@ -1448,6 +1462,81 @@ function todoText(heading, cards, by = 'assignee') {
 
 return { todoText };
 })();
+const __history = (() => {
+const { store } = __store;
+const { formatDate } = __schema;
+const { el, openDialog } = __ui;
+const or = (v, fallback) => v || fallback;
+function describe(r) {
+  if (r.action === 'Card changed') return `${r.field}: ${or(r.from, 'none')} → ${or(r.to, 'none')}`;
+  if (r.action === 'Card added') return 'Added' + (r.to ? ` (${r.to})` : '');
+  if (r.action === 'Card deleted') return 'Deleted';
+  if (r.action === 'Card seen') return 'Marked as seen';
+  if (r.action === 'Card marked not yet seen') return 'Marked as not yet seen';
+  if (r.action === 'Project changed') return `Project ${r.field.toLowerCase()}: ${or(r.from, 'none')} → ${or(r.to, 'none')}`;
+  return r.action;
+}
+
+function openHistory({ name, onJump }) {
+  const own = name === store.me.name;
+  let mode = 'by', page = 0, loadId = 0, closed = false;
+  const list = el('div', { class: 'changelog history-list' });
+  const older = el('button', { class: 'btn', type: 'button', text: 'Show older', hidden: true });
+  const status = el('p', { class: 'history-status', role: 'status' });
+  const tab = (id, text) => {
+    const b = el('button', { class: 'btn', type: 'button', text, onclick: () => { if (mode !== id) { mode = id; start(); } } });
+    b.dataset.mode = id;
+    return b;
+  };
+  const tabs = [tab('by', own ? 'What I did' : `What ${name} did`), tab('to', own ? 'Changes to my tasks' : `Changes to ${name}’s tasks`)];
+  const close = el('button', { class: 'btn btn-primary', type: 'button', text: 'Close' });
+  const modal = el('div', { class: 'modal modal-big', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'History' },
+    el('h2', { text: own ? 'My history' : `${name}’s history` }),
+    el('div', { class: 'people' }, ...tabs), status, list,
+    el('div', { class: 'modal-actions' }, older, el('span', { class: 'spacer' }), close));
+  const shut = openDialog(modal);
+  const end = () => { closed = true; shut(); };
+  close.addEventListener('click', end);
+  modal.addEventListener('dismiss', end);
+
+  let lastDay = '';
+  function append(rows) {
+    for (const r of rows) {
+      const day = r.when.slice(0, 10);
+      if (day !== lastDay) { lastDay = day; list.append(el('h3', { class: 'history-day', text: formatDate(day) })); }
+      const card = r.card
+        ? (r.exists ? el('button', { class: 'link-button', type: 'button', text: r.card, 'aria-label': 'Open ' + r.card, onclick: () => { end(); onJump(r.projectId, r.cardId); } }) : el('b', { text: r.card + (r.action === 'Card deleted' ? '' : ' (deleted since)') }))
+        : el('b', { text: r.project || 'Project' });
+      list.append(el('div', { class: 'history-row' },
+        el('span', { class: 'history-time', text: r.when.slice(11, 16) }),
+        el('div', { class: 'history-what' }, card, r.card && r.project ? el('span', { class: 'history-project', text: r.project }) : null,
+          el('span', { class: 'history-change', text: describe(r) + (mode === 'to' ? ' · by ' + r.who : '') }))));
+    }
+  }
+  async function load() {
+    const mine = ++loadId;
+    status.textContent = 'Loading…'; older.hidden = true;
+    let data = null;
+    try { data = await store.history(name, mode, page); } catch (e) { if (!closed && mine === loadId) status.textContent = 'Could not load the history. ' + ((e && e.message) || ''); return; }
+    if (closed || mine !== loadId) return;
+    append(data.rows);
+    const shown = list.querySelectorAll('.history-row').length;
+    status.textContent = shown ? `Showing ${formatDate(data.from)} to today.` : (page ? 'Nothing recorded this far back.' : 'Nothing recorded in the last 30 days.');
+    if (store.remote === false) status.textContent = 'This preview keeps no change record, so there is nothing to show here.';
+    older.hidden = !(data.canOlder && data.hasOlder);
+  }
+  function start() {
+    page = 0; lastDay = ''; list.replaceChildren();
+    for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === mode));
+    load();
+  }
+  older.addEventListener('click', () => { page++; load(); });
+  start();
+  close.focus();
+}
+
+return { openHistory };
+})();
 const __canvas = (() => {
 const { store } = __store;
 const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } = __schema;
@@ -1456,6 +1545,7 @@ const { todoText } = __report;
 const { drawCard } = __card;
 const { toggleLegend, legendOpen, closeLegend } = __legend;
 const { versionText, openChangelog } = __about;
+const { openHistory } = __history;
 const { nav } = __nav;
 const MIN_W = 180, MAX_W = 640;
 const REFRESH_MS = 30000;
@@ -1543,7 +1633,6 @@ function mountCanvas(root, source) {
     const n = [...cards.values()].filter(c => c.status === 'done').length;
     hideBtn.textContent = view.hideDone ? `Show completed (${n})` : `Hide completed (${n})`;
     hideBtn.setAttribute('aria-pressed', String(!!view.hideDone));
-    hideBtn.disabled = n === 0 && !view.hideDone;
   }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
@@ -1557,7 +1646,9 @@ function mountCanvas(root, source) {
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
-      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn) : null,
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn,
+        store.api >= 5 && (store.me.admin || store.me.name === source.name)
+          ? btn(store.me.name === source.name ? 'My history' : source.name + '’s history', () => openHistory({ name: source.name, onJump: jumpTo }), '', 'Open the history of changes') : null) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,
@@ -1655,10 +1746,11 @@ function mountCanvas(root, source) {
   }
 
   /* ---------- cards and links ---------- */
-  function openProjectOf(card) {
-    focusOnOpen = { projectId: card.projectId, cardId: card.id, from: source.name };
-    nav.go('p-' + card.projectId);
+  function jumpTo(projectId, cardId) {
+    focusOnOpen = { projectId, cardId, from: source.name };
+    nav.go('p-' + projectId);
   }
+  const openProjectOf = card => jumpTo(card.projectId, card.id);
   const isShown = c => !(byAssignee && view.hideDone && c.status === 'done');
   const shownCards = () => [...cards.values()].filter(isShown);
   function renderCard(card) {
@@ -1789,7 +1881,8 @@ function mountCanvas(root, source) {
     }
     cards.set(id, saved);
     renderCard(saved); syncLinks(); if (byAssignee) showHide();
-    commit(store.saveCard(card.projectId, payload), 'Card saved', undo);
+    const vanished = !isShown(saved) && isShown(card);
+    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : 'Card saved', undo);
   }
 
   /* ---------- selection ---------- */

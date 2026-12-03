@@ -5,6 +5,7 @@ import { todoText } from './report.js';
 import { drawCard } from './card.js';
 import { toggleLegend, legendOpen, closeLegend } from './legend.js';
 import { versionText, openChangelog } from './about.js';
+import { openHistory } from './history.js';
 import { nav } from './nav.js';
 
 const MIN_W = 180, MAX_W = 640;
@@ -109,7 +110,6 @@ export function mountCanvas(root, source) {
     const n = [...cards.values()].filter(c => c.status === 'done').length;
     hideBtn.textContent = view.hideDone ? `Show completed (${n})` : `Hide completed (${n})`;
     hideBtn.setAttribute('aria-pressed', String(!!view.hideDone));
-    hideBtn.disabled = n === 0 && !view.hideDone;
   }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
@@ -123,7 +123,9 @@ export function mountCanvas(root, source) {
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
-      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn) : null,
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn,
+        store.api >= 5 && (store.me.admin || store.me.name === source.name)
+          ? btn(store.me.name === source.name ? 'My history' : source.name + '’s history', () => openHistory({ name: source.name, onJump: jumpTo }), '', 'Open the history of changes') : null) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,
@@ -226,10 +228,11 @@ export function mountCanvas(root, source) {
   /* ---------- cards and links ---------- */
   // From a person's canvas: open the task's project, select the task there, and remember which
   // person's canvas to offer as the way back.
-  function openProjectOf(card) {
-    focusOnOpen = { projectId: card.projectId, cardId: card.id, from: source.name };
-    nav.go('p-' + card.projectId);
+  function jumpTo(projectId, cardId) {
+    focusOnOpen = { projectId, cardId, from: source.name };
+    nav.go('p-' + projectId);
   }
+  const openProjectOf = card => jumpTo(card.projectId, card.id);
   // On a person's canvas, completed tasks can be hidden. Hidden cards keep their saved place
   // but are left out of every layout, the zoom-to-fit and area selection.
   const isShown = c => !(byAssignee && view.hideDone && c.status === 'done');
@@ -374,7 +377,9 @@ export function mountCanvas(root, source) {
     }
     cards.set(id, saved);
     renderCard(saved); syncLinks(); if (byAssignee) showHide();
-    commit(store.saveCard(card.projectId, payload), 'Card saved', undo);
+    // If saving just hid the card (marked Done while completed tasks are hidden), say where it went.
+    const vanished = !isShown(saved) && isShown(card);
+    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : 'Card saved', undo);
   }
 
   /* ---------- selection ---------- */

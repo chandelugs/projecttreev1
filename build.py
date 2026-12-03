@@ -3,7 +3,7 @@
 Run after any change to css/ or js/:  python3 build.py"""
 import re, pathlib
 root = pathlib.Path(__file__).parent
-ORDER = ['schema', 'changelog', 'nav', 'ui', 'card', 'legendinfo', 'legend', 'store', 'about', 'projects', 'report', 'canvas', 'completed', 'changes', 'main']  # dependencies first
+ORDER = ['schema', 'changelog', 'nav', 'ui', 'card', 'legendinfo', 'legend', 'store', 'about', 'projects', 'report', 'history', 'canvas', 'completed', 'changes', 'main']  # dependencies first
 
 # Apps Script removes "//" comments from the page before serving it, and its remover only
 # understands '…' and "…" strings. A "//" inside a `template` or a /regex/ is cut off mid-line,

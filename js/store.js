@@ -12,7 +12,7 @@ const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 let leaving = false;
 if (remote) for (const type of ['pagehide', 'beforeunload']) window.addEventListener(type, () => { leaving = true; });
 // Calls that are safe to repeat.
-const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView', 'getCard'];
+const RETRY = ['boot', 'loadProject', 'loadAssignee', 'completedTasks', 'saveView', 'getCard', 'personHistory', 'weekChanges'];
 const callOnce = (fn, args) => new Promise((resolve, reject) =>
   google.script.run
     .withSuccessHandler(resolve)
@@ -71,6 +71,8 @@ const remoteStore = {
     }
     return call('markSeen', items);
   },
+  // api 5 and up: per-person history read from the Log.
+  async history(name, mode, page) { return call('personHistory', name, mode, page); },
   // api 4 and up: a mark can be put back by the assignee or an admin.
   async markUnseen(items) {
     for (const it of items) for (const key of Object.keys(cache.loads)) {
@@ -118,8 +120,9 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 4, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 5, unseen: {},
   async weekChanges() { return []; },
+  async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
     for (const it of items) { const c = (db.cards[it.pid] || []).find(x => x.id === it.id); if (c && c.type === 'task' && c.assignee) c.unseen = true; }
     persist();

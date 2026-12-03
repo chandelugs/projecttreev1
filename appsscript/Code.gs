@@ -134,6 +134,7 @@ function log_(me, entries) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     let sh = ss.getSheetByName('Log');
     if (!sh) { sh = ss.insertSheet('Log'); sh.appendRow(TABS.Log); }
+    protectLog_(sh);
     const now = new Date(), width = TABS.Log.length;
     const rows = entries.map(function (e) {
       return [now, me.email, e.projectId || '', e.project || '', e.cardId || '', e.card || '', e.action, LOG_FIELDS[e.field] || e.field || '', e.from || '', e.to || ''];
@@ -142,6 +143,69 @@ function log_(me, entries) {
     sh.getRange(start, 2, rows.length, width - 1).setNumberFormat('@'); // plain text: nothing is reformatted or run as a formula
     sh.getRange(start, 1, rows.length, width).setValues(rows);
   } catch (e) {}
+}
+
+// The Log is the permanent record. Once only, mark the tab as protected so the Sheet warns
+// before anyone edits it by hand. (A warning, not a lock: the script itself must keep writing.)
+function protectLog_(sh) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('logProtected')) return;
+    sh.protect().setDescription('Change record written by Project Tree. Editing it by hand alters the permanent record.').setWarningOnly(true);
+    props.setProperty('logProtected', 'yes');
+  } catch (e) {}
+}
+// today plus n days, as yyyy-MM-dd.
+function dayOffset_(n) {
+  const p = today_().split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
+}
+
+// One person's history, newest first, in 30-day pages.
+//   mode 'by': every change that person made.
+//   mode 'to': changes other people made to tasks now assigned to that person.
+// A person sees only their own history and only the latest 30 days; an admin can see anyone's
+// and page further back (page 1 = the 30 days before that, and so on). Nothing is ever removed
+// from the Log itself.
+function personHistory(name, mode, page) {
+  const me = me_();
+  name = String(name || '');
+  need_(TEAM.indexOf(name) >= 0, 'Unknown person.');
+  need_(me.admin || me.name === name, 'You can only see your own history.');
+  page = me.admin ? Math.max(0, Math.floor(Number(page) || 0)) : 0;
+  const end = dayOffset_(-30 * page), start = dayOffset_(-30 * (page + 1) + 1);
+  const theirs = {}, names = {};
+  table_('People').rows.forEach(function (r) {
+    const e = String(r.email).toLowerCase();
+    names[e] = String(r.name || '');
+    if (r.name === name) theirs[e] = true;
+  });
+  const where = {}, mine = {};
+  table_('Cards').rows.forEach(function (c) {
+    where[c.id] = c.projectId;
+    if (c.type === 'task' && c.assignee === name) mine[c.id] = true;
+  });
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Log');
+  const out = { rows: [], from: start, to: end, page: page, canOlder: me.admin, hasOlder: false };
+  if (!sh) return out;
+  const values = sh.getDataRange().getValues(), h = values[0].map(String), zone = tz_();
+  const at = function (v, k) { const x = v[h.indexOf(k)]; return x === undefined || x === null ? '' : x; };
+  const stampOf = function (v) {
+    const w = at(v, 'when');
+    return Object.prototype.toString.call(w) === '[object Date]' ? Utilities.formatDate(w, zone, "yyyy-MM-dd'T'HH:mm") : String(w);
+  };
+  // Rows are in time order, so read from the newest and stop at the start of the window.
+  for (let i = values.length - 1; i >= 1 && out.rows.length < 500; i--) {
+    const v = values[i], stamp = stampOf(v), day = stamp.slice(0, 10);
+    if (day > end) continue;
+    if (day < start) { out.hasOlder = true; break; }
+    const who = String(at(v, 'who')).toLowerCase(), cardId = String(at(v, 'cardId')), projectId = String(at(v, 'projectId'));
+    if (mode === 'to' ? !(mine[cardId] && !theirs[who]) : !theirs[who]) continue;
+    out.rows.push({ when: stamp, who: names[who] || who, projectId: projectId, project: String(at(v, 'project')), cardId: cardId, card: String(at(v, 'card')),
+      action: String(at(v, 'action')), field: String(at(v, 'field')), from: String(at(v, 'from')), to: String(at(v, 'to')),
+      exists: !!cardId && where[cardId] === projectId });
+  }
+  return out;
 }
 
 /* ---------- people and permissions ---------- */
@@ -212,7 +276,7 @@ function boot() {
   cards.forEach(function (c) {
     if (c.type === 'task' && c.assignee && bool_(c.unseen) && active[c.projectId]) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 4 };
+  return { me: me, projects: projects, unseen: unseen, api: 5 };
 }
 
 function createProject(name) {
