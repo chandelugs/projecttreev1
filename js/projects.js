@@ -13,6 +13,10 @@ let showArchive = false, query = '';
 let groupBy = '';
 try { groupBy = localStorage.getItem('projecttree.groupBy') || ''; } catch {}
 if (!PROJECT_GROUPINGS.includes(groupBy)) groupBy = '';
+// Order of projects within each list: '' is the order they were created in, 'name' is A to Z.
+let sortBy = '';
+try { sortBy = localStorage.getItem('projecttree.sortBy') === 'name' ? 'name' : ''; } catch {}
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
 
 export function mountProjects(root) {
   let alive = true;
@@ -27,8 +31,12 @@ export function mountProjects(root) {
     ...PROJECT_GROUPINGS.map(id => el('option', { value: id, text: 'Group by ' + PROJECT_FIELDS.find(f => f.id === id).label.toLowerCase() })));
   groupSelect.value = groupBy;
   groupSelect.addEventListener('change', () => { groupBy = groupSelect.value; try { localStorage.setItem('projecttree.groupBy', groupBy); } catch {} render(current); });
+  const sortSelect = el('select', { class: 'btn', id: 'project-sort', 'aria-label': 'Order projects by' },
+    el('option', { value: '', text: 'Order: as created' }), el('option', { value: 'name', text: 'Order: A to Z' }));
+  sortSelect.value = sortBy;
+  sortSelect.addEventListener('change', () => { sortBy = sortSelect.value; try { localStorage.setItem('projecttree.sortBy', sortBy); } catch {} render(current); });
   const searchRow = el('div', { class: 'filter-row' },
-    el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), groupSelect);
+    el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), sortSelect, groupSelect);
   const groupsBox = el('div', { class: 'board', id: 'project-groups' });
   const criticalTitle = el('h3', { class: 'group-title critical-title', text: 'Critical', hidden: true });
   const criticalList = el('ul', { class: 'project-list', id: 'critical-projects' });
@@ -97,7 +105,8 @@ export function mountProjects(root) {
   function render(projects) {
     current = projects;
     const q = query.trim().toLowerCase();
-    const shown = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
+    const matching = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
+    const shown = sortBy === 'name' ? [...matching].sort(byName) : matching;
     const active = shown.filter(p => !p.archived), archived = shown.filter(p => p.archived);
     searchRow.hidden = projects.length === 0;
     // Critical projects are listed first, under their own heading, so they are the first thing checked.

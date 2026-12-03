@@ -499,6 +499,8 @@ const __changelog = (() => {
 const SERVER_API = 4;
 
 const CHANGELOG = [
+  { version: 33, date: '2026-12-03', items: [['Added', 'Order projects A to Z on the Project Tree page.']],
+    use: 'Choose “Order: A to Z” beside the search bar. It applies within each group and is remembered on your browser.' },
   { version: 32, date: '2026-12-03', items: [['Added', 'A way back to the person’s tasks after jumping from a task to its project.'], ['Added', 'The project name, as a link, in the edit dialog on a person’s canvas.']],
     use: 'After opening a project from a task, press “← My tasks” to return to where you were.' },
   { version: 31, date: '2026-12-03', items: [['Added', 'On a person’s canvas, a task’s project name is now a link to that project.']],
@@ -1253,6 +1255,9 @@ let showArchive = false, query = '';
 let groupBy = '';
 try { groupBy = localStorage.getItem('projecttree.groupBy') || ''; } catch {}
 if (!PROJECT_GROUPINGS.includes(groupBy)) groupBy = '';
+let sortBy = '';
+try { sortBy = localStorage.getItem('projecttree.sortBy') === 'name' ? 'name' : ''; } catch {}
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
 
 function mountProjects(root) {
   let alive = true;
@@ -1266,8 +1271,12 @@ function mountProjects(root) {
     ...PROJECT_GROUPINGS.map(id => el('option', { value: id, text: 'Group by ' + PROJECT_FIELDS.find(f => f.id === id).label.toLowerCase() })));
   groupSelect.value = groupBy;
   groupSelect.addEventListener('change', () => { groupBy = groupSelect.value; try { localStorage.setItem('projecttree.groupBy', groupBy); } catch {} render(current); });
+  const sortSelect = el('select', { class: 'btn', id: 'project-sort', 'aria-label': 'Order projects by' },
+    el('option', { value: '', text: 'Order: as created' }), el('option', { value: 'name', text: 'Order: A to Z' }));
+  sortSelect.value = sortBy;
+  sortSelect.addEventListener('change', () => { sortBy = sortSelect.value; try { localStorage.setItem('projecttree.sortBy', sortBy); } catch {} render(current); });
   const searchRow = el('div', { class: 'filter-row' },
-    el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), groupSelect);
+    el('label', { class: 'search-row', for: 'project-search' }, el('span', { class: 'search-icon', 'aria-hidden': 'true' }), search), sortSelect, groupSelect);
   const groupsBox = el('div', { class: 'board', id: 'project-groups' });
   const criticalTitle = el('h3', { class: 'group-title critical-title', text: 'Critical', hidden: true });
   const criticalList = el('ul', { class: 'project-list', id: 'critical-projects' });
@@ -1332,7 +1341,8 @@ function mountProjects(root) {
   function render(projects) {
     current = projects;
     const q = query.trim().toLowerCase();
-    const shown = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
+    const matching = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
+    const shown = sortBy === 'name' ? [...matching].sort(byName) : matching;
     const active = shown.filter(p => !p.archived), archived = shown.filter(p => p.archived);
     searchRow.hidden = projects.length === 0;
     const critical = active.filter(p => flag(p.critical)), others = active.filter(p => !flag(p.critical));
