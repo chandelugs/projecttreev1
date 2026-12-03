@@ -265,7 +265,7 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 }
 .busy.show { opacity: 1; }
 .overdue { color: var(--danger); font-weight: 600; }
-.col-label { position: absolute; left: 0; top: 0; white-space: nowrap; font: 500 22px/1.2 var(--font-display); color: var(--muted); animation: screen-in 300ms ease-out; pointer-events: none; }
+.col-label { position: absolute; left: 0; top: 0; white-space: normal; overflow-wrap: anywhere; font: 500 22px/1.2 var(--font-display); color: var(--muted); animation: screen-in 300ms ease-out; pointer-events: none; }
 select.btn { padding-right: 8px; }
 .section-title { font: 500 15px/1.2 var(--font-body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-size: 12px; font-weight: 600; }
 .group-title { margin: 6px 0 -4px; font: 600 13px/1.2 var(--font-body); color: var(--muted); }

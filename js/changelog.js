@@ -7,6 +7,8 @@
 export const SERVER_API = 4;
 
 export const CHANGELOG = [
+  { version: 34, date: '2026-12-03', items: [['Added', '“Hide completed” on a person’s canvas.'], ['Fixed', 'Long column headings (such as project names) overlapped; they now wrap.']],
+    use: 'Hiding completed tasks redoes the current Group by or Sort without them, so no gaps are left. The choice is remembered.' },
   { version: 33, date: '2026-12-03', items: [['Added', 'Order projects A to Z on the Project Tree page.']],
     use: 'Choose “Order: A to Z” beside the search bar. It applies within each group and is remembered on your browser.' },
   { version: 32, date: '2026-12-03', items: [['Added', 'A way back to the person’s tasks after jumping from a task to its project.'], ['Added', 'The project name, as a link, in the edit dialog on a person’s canvas.']],

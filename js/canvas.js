@@ -94,6 +94,23 @@ export function mountCanvas(root, source) {
   });
   unseenBtn.hidden = seenAllBtn.hidden = true;
   const undoBtn = btn('Undo', () => commands.undo(), '', 'Undo the last change to the arrangement (Ctrl+Z)');
+  // Hide completed (a person's canvas only). If the cards are in a Group by or Sort arrangement,
+  // that arrangement is redone without the hidden cards, so no gaps are left behind.
+  const hideBtn = btn('Hide completed', () => {
+    view.hideDone = !view.hideDone;
+    for (const c of cards.values()) if (c.status === 'done') renderCard(c);
+    showHide(); refreshSelection();
+    const again = view.layout;
+    if (again && again.kind === 'group') commands.group(again.key);
+    else if (again && again.kind === 'sort') commands.sort();
+    else { flyTo(fitView()); queueSave(); }
+  }, '', 'Hide or show completed tasks');
+  function showHide() {
+    const n = [...cards.values()].filter(c => c.status === 'done').length;
+    hideBtn.textContent = view.hideDone ? `Show completed (${n})` : `Hide completed (${n})`;
+    hideBtn.setAttribute('aria-pressed', String(!!view.hideDone));
+    hideBtn.disabled = n === 0 && !view.hideDone;
+  }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
   const screen = el('div', { class: 'screen' },
@@ -106,7 +123,7 @@ export function mountCanvas(root, source) {
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
-      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn) : null,
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
       el('div', { class: 'topbar-group' },
         groupSelect,
@@ -173,7 +190,7 @@ export function mountCanvas(root, source) {
   // Camera that frames every card, or only the given ones.
   function fitView(positions = view.positions, only = null) {
     const r = viewport.getBoundingClientRect();
-    const ids = (only || [...nodes.keys()]).filter(id => nodes.has(id));
+    const ids = (only || [...nodes.keys()]).filter(id => nodes.has(id) && !nodes.get(id).hidden);
     if (!ids.length) return { x: r.width / 2, y: r.height / 2, k: 1 };
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of ids) {
@@ -181,7 +198,7 @@ export function mountCanvas(root, source) {
       x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x + s.w); y1 = Math.max(y1, p.y + s.h);
     }
-    if (!only) for (const l of view.labels || []) { x0 = Math.min(x0, l.x); y0 = Math.min(y0, l.y); }
+    if (!only) for (const l of view.labels || []) { x0 = Math.min(x0, l.x); y0 = Math.min(y0, l.y - LABEL_H); }
     const pad = 64, w = x1 - x0, h = y1 - y0;
     const k = clamp(Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / h), MIN_K, 1.25);
     return { k, x: r.width / 2 - (x0 + w / 2) * k, y: r.height / 2 - (y0 + h / 2) * k };
@@ -213,6 +230,10 @@ export function mountCanvas(root, source) {
     focusOnOpen = { projectId: card.projectId, cardId: card.id, from: source.name };
     nav.go('p-' + card.projectId);
   }
+  // On a person's canvas, completed tasks can be hidden. Hidden cards keep their saved place
+  // but are left out of every layout, the zoom-to-fit and area selection.
+  const isShown = c => !(byAssignee && view.hideDone && c.status === 'done');
+  const shownCards = () => [...cards.values()].filter(isShown);
   function renderCard(card) {
     let node = nodes.get(card.id);
     if (!node) {
@@ -224,13 +245,17 @@ export function mountCanvas(root, source) {
     drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true,
       onProject: () => openProjectOf(card) });
     placeCard(card.id);
-    sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
+    node.hidden = !isShown(card);
+    if (!node.hidden || !sizes.has(card.id)) sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
   }
   // Column headings left by the last "group by"; cleared by tidy and sort.
   function setLabels(labels) {
     view.labels = labels;
-    labelLayer.replaceChildren(...labels.map(l => el('div', { class: 'col-label', text: l.text, style: `transform: translate(${l.x}px, ${l.y}px)` })));
+    // A heading is as wide as its column and wraps; it is anchored by its bottom edge so a long
+    // title grows upward, away from the cards.
+    labelLayer.replaceChildren(...labels.map(l => el('div', { class: 'col-label', text: l.text,
+      style: `width: ${l.w || COL_W}px; transform: translate(${l.x}px, ${l.y}px) translateY(-100%)` })));
   }
   function placeCard(id) {
     const p = view.positions[id];
@@ -280,7 +305,7 @@ export function mountCanvas(root, source) {
       if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
     }
     for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
-    syncLinks(); refreshSelection(); showUnseen();
+    syncLinks(); refreshSelection(); showUnseen(); if (byAssignee) showHide();
     empty.hidden = nodes.size > 0;
   }
   // "3 not yet seen" on a person's canvas. Only that person can clear the marks; opening or
@@ -348,7 +373,7 @@ export function mountCanvas(root, source) {
       return;
     }
     cards.set(id, saved);
-    renderCard(saved); syncLinks();
+    renderCard(saved); syncLinks(); if (byAssignee) showHide();
     commit(store.saveCard(card.projectId, payload), 'Card saved', undo);
   }
 
@@ -391,8 +416,9 @@ export function mountCanvas(root, source) {
       if (!column.cards.length) continue;
       let y = 0;
       for (const c of column.cards) { targets[c.id] = { x, y }; y += sizes.get(c.id).h + ROW_GAP; }
-      if (withLabels) labels.push({ x, y: -LABEL_H, text: `${column.label} · ${column.cards.length}` });
-      x += Math.max(COL_W, ...column.cards.map(c => sizes.get(c.id).w)) + COL_GAP;
+      const width = Math.max(COL_W, ...column.cards.map(c => sizes.get(c.id).w));
+      if (withLabels) labels.push({ x, y: -14, w: width, text: `${column.label} · ${column.cards.length}` });
+      x += width + COL_GAP;
     }
     return { targets, labels };
   }
@@ -427,16 +453,20 @@ export function mountCanvas(root, source) {
     // One labelled column per value, in the order the options are defined.
     group(key) {
       const g = groupings()[key];
-      if (!g || !cards.size) return;
-      const all = [...cards.values()], known = new Set(g.options.map(o => o.id));
+      const all = shownCards();
+      if (!g || !all.length) return;
+      view.layout = { kind: 'group', key };
+      const known = new Set(g.options.map(o => o.id));
       const columns = g.options.map(o => ({ label: o.label, cards: all.filter(c => g.of(c) === o.id).sort(g.sort || byY) }));
       columns.push({ label: 'Other', cards: all.filter(c => !known.has(g.of(c))).sort(g.sort || byY) });
       applyLayout(stack(columns, true), 'Grouped by ' + g.label);
     },
     // Earliest deadline first, reading left to right then down; cards with no deadline come last.
     sort() {
-      if (!cards.size) return;
-      const ordered = [...cards.values()].sort(byDue), perRow = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
+      const ordered = shownCards().sort(byDue);
+      if (!ordered.length) return;
+      view.layout = { kind: 'sort' };
+      const perRow = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
       const targets = {}, step = Math.max(COL_W, ...ordered.map(c => sizes.get(c.id).w)) + 40; let y = 0;
       for (let i = 0; i < ordered.length; i += perRow) {
         const row = ordered.slice(i, i + perRow);
@@ -464,6 +494,7 @@ export function mountCanvas(root, source) {
       if (!history.length) return;
       const past = JSON.parse(history.pop());
       undoBtn.disabled = !history.length;
+      view.layout = null;
       const targets = {};
       for (const id of nodes.keys()) if (past.positions[id]) targets[id] = past.positions[id];
       for (const [id, node] of nodes) {
@@ -539,6 +570,7 @@ export function mountCanvas(root, source) {
         g.moved = true;
         remember();
         if (!selected.has(g.id)) commands.select([g.id], g.shift);
+        view.layout = null;
         g.origins = {};
         for (const id of selected) { g.origins[id] = { ...view.positions[id] }; nodes.get(id).classList.add('dragging'); }
       }
@@ -584,6 +616,7 @@ export function mountCanvas(root, source) {
       const a = toWorld(Math.min(g.sx, e.clientX), Math.min(g.sy, e.clientY));
       const b = toWorld(Math.max(g.sx, e.clientX), Math.max(g.sy, e.clientY));
       const hit = [...nodes.keys()].filter(id => {
+        if (nodes.get(id).hidden) return false;
         const p = view.positions[id], s = sizes.get(id);
         return p.x < b.x && p.x + s.w > a.x && p.y < b.y && p.y + s.h > a.y;
       });
