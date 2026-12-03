@@ -211,6 +211,26 @@ button, input, select { font: inherit; color: inherit; }
 .legend-row { width: 100%; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .legend-panel { transition: none; } }
 
+/* Version and changelog */
+.page-foot { display: flex; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.version { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.version-link { pointer-events: auto; border: 0; background: none; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.version-link:hover { color: var(--ink); }
+.modal.modal-big { width: min(860px, 100%); max-height: min(88vh, 100%); }
+.changelog { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding-right: 6px; min-height: 120px; }
+.changelog-entry { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.changelog-entry h3 { margin: 0; font: 600 15px/1.3 var(--font-body); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.changelog-date { color: var(--muted); font-weight: 400; font-size: 13px; font-variant-numeric: tabular-nums; }
+.changelog-wait { color: var(--surface); background: var(--new); font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 7px; border-radius: 4px; }
+.changelog-entry ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.chip { display: inline-block; min-width: 68px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); margin-right: 4px; }
+.chip-added { color: var(--st-done); border-color: var(--st-done); }
+.chip-changed { color: var(--st-doing); border-color: var(--st-doing); }
+.chip-fixed { color: var(--new); border-color: var(--new); }
+.chip-removed { color: var(--danger); border-color: var(--danger); }
+.modal p.changelog-use { color: var(--muted); font-size: 13.5px; }
+.changelog-use b { color: var(--ink); font-weight: 600; }
+
 /* Dialogs */
 .backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(10,14,20,.45); display: grid; place-items: center; padding: 16px; opacity: 0; transition: opacity 200ms ease-out; }
 .backdrop.show { opacity: 1; }
@@ -451,6 +471,74 @@ function formatDate(iso) {
 
 return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
+const __changelog = (() => {
+
+const SERVER_API = 4;
+
+const CHANGELOG = [
+  { version: 29, date: '2026-12-03', items: [['Added', 'Changelog and version number at the bottom of the page.']],
+    use: 'Check the version to confirm you are on the latest page; open the changelog to see what changed.' },
+  { version: 28, date: '2026-12-03', items: [['Added', 'Legend panel showing every card type, status and marker.']],
+    use: 'Press Legend on any canvas or the Project Tree page for a quick reference.' },
+  { version: 27, date: '2026-12-02', items: [['Added', 'Undo for arrangement changes: group, sort, tidy, drags and resizes.']],
+    use: 'Press Undo or Ctrl+Z to step back, up to 30 steps. Cleared when the page is reloaded.' },
+  { version: 26, date: '2026-12-02', api: 4, items: [['Added', '“Mark as not yet seen” in a task’s edit dialog.'], ['Changed', '“Mark all as seen” now needs two presses.']],
+    use: 'An assignee can undo a mistaken click; an admin can raise a task for attention again.' },
+  { version: 25, date: '2026-12-02', api: 3, items: [['Added', 'One-time server function to mark existing assigned tasks as not yet seen.']],
+    use: 'Admin only, run once from the Apps Script editor.' },
+  { version: 24, date: '2026-12-02', api: 3, items: [['Added', 'Each Google account is linked to an assignee name (People tab).'], ['Added', '“Not yet seen” mark on tasks given to someone else.'], ['Added', 'Weekly changes page (admin only).']],
+    use: 'New tasks stay marked until the assignee opens or changes them. Counts show on each person’s button.' },
+  { version: 23, date: '2026-12-02', api: 2, items: [['Added', '“Updated … ago” and a Refresh button on every canvas.'], ['Changed', 'Saving a card sends only the fields you changed.'], ['Changed', 'The edit dialog loads the newest version of the card.']],
+    use: 'Two people can edit different fields of one card without overwriting each other.' },
+  { version: 22, date: '2026-12-01', items: [['Fixed', 'Page failed to start (blank screen) after the links update.']],
+    use: 'No change in use.' },
+  { version: 21, date: '2026-12-01', items: [['Added', 'A message on the page when it cannot start, in place of a blank screen.']],
+    use: 'If you see an error line, send it to whoever maintains the tool.' },
+  { version: 20, date: '2026-12-01', items: [['Added', 'Documentation card in every project; it cannot be deleted.'], ['Added', 'Clickable links on every card.']],
+    use: 'Keep the Drive folder and Slack thread on the Documentation card. Add links in any card’s edit dialog.' },
+  { version: 19, date: '2026-12-01', items: [['Changed', 'Grouped projects are shown as side-by-side columns.'], ['Added', '“Edit project” inside the canvas.']],
+    use: 'Project details can be edited without going back to the Project Tree page.' },
+  { version: 18, date: '2026-12-01', items: [['Added', 'Project Category and Owner.'], ['Added', 'Group the Project Tree page by category or owner.']],
+    use: 'Set both in Edit; choose a grouping beside the search bar.' },
+  { version: 17, date: '2026-12-01', items: [['Added', 'Copy to-dos on per-person canvases.'], ['Changed', 'Smaller text and controls on the Project Tree page on desktop.']],
+    use: 'A person’s list covers all their projects, grouped by project.' },
+  { version: 16, date: '2026-12-01', items: [['Added', 'Copy to-dos: a project’s open tasks as plain text.']],
+    use: 'Press Copy to-dos in a project, then paste wherever you need the list.' },
+  { version: 15, date: '2026-12-01', items: [['Added', 'Every change to a card or project is recorded in the Sheet’s Log tab.']],
+    use: 'Nothing to do; the record builds up from this date.' },
+  { version: 14, date: '2026-11-30', items: [['Added', 'Critical mark for projects.']],
+    use: 'Admins press Critical on a project row; critical projects are listed first.' },
+  { version: 13, date: '2026-11-30', items: [['Changed', 'Red outline also appears when every task in a project is Done.']],
+    use: 'A red outline means nothing is left open in that project.' },
+  { version: 12, date: '2026-11-30', items: [['Added', 'Red outline around projects with no tasks.']],
+    use: 'Spot unplanned projects at a glance.' },
+  { version: 11, date: '2026-11-30', items: [['Added', 'Project ID on projects, matching the ID used in Notion.']],
+    use: 'Search finds projects by title or ID.' },
+  { version: 10, date: '2026-11-30', items: [['Changed', 'Search bar restyled so it is not mistaken for the new-project box.']],
+    use: 'No change in use.' },
+  { version: 9, date: '2026-11-30', items: [['Added', 'Search on the Project Tree page.']],
+    use: 'Type to filter projects as you go.' },
+  { version: 8, date: '2026-11-30', items: [['Fixed', 'Network error shown when refreshing the page.'], ['Changed', 'A dropped connection is retried once before reporting.']],
+    use: 'No change in use.' },
+  { version: 7, date: '2026-11-30', items: [['Changed', 'Notes are shown in full on the card.'], ['Added', 'Cards can be resized by dragging the right edge.']],
+    use: 'Widen a card to shorten long notes. Sizes are personal.' },
+  { version: 6, date: '2026-11-30', items: [['Changed', 'Dates are typed and shown as DD/MM/YYYY.'], ['Added', 'Notes on cards.'], ['Added', 'Completed tasks page (admin only).']],
+    use: 'Type dates as 25/12/2026. Marking a task Done records the date.' },
+  { version: 5, date: '2026-11-30', items: [['Added', 'Rename projects and add a description.'], ['Added', 'Archive, with Restore and Delete inside the archive.'], ['Removed', 'Delete button on the main project list.'], ['Changed', 'Card saves appear at once; the page updates itself.']],
+    use: 'Archive a project from its Edit dialog. Deleting is only possible from the archive.' },
+  { version: 4, date: '2026-11-30', items: [['Added', 'Group by priority and deadline; sort by deadline.'], ['Added', 'A canvas per person showing their tasks across all projects.'], ['Changed', 'Assignee is chosen from the team list.'], ['Changed', 'Due date and priority are optional.']],
+    use: 'Open a person’s canvas from the Project Tree page.' },
+  { version: 3, date: '2026-11-30', items: [['Added', 'Shared data in a Google Sheet, with sign-in by Google account.'], ['Changed', 'Tasks may exist without a requirement.'], ['Added', 'Overdue and high-priority shown on cards and project rows.']],
+    use: 'Everyone sees the same projects; each person keeps their own arrangement.' },
+  { version: 2, date: '2026-11-30', items: [['Added', 'Links between tasks and requirements.'], ['Added', 'Select area, Group by and Tidy.']],
+    use: 'Drag a box to select several cards and move them together.' },
+  { version: 1, date: '2026-11-30', items: [['Added', 'Project list and a zoomable canvas of requirement and task cards.']],
+    use: 'Drag to pan, Ctrl-scroll to zoom, double-click a card to edit.' },
+];
+const VERSION = CHANGELOG[0].version;
+
+return { SERVER_API, CHANGELOG, VERSION };
+})();
 const __nav = (() => {
 const framed = typeof google !== 'undefined' && !!(google.script && google.script.run);
 let current = '';
@@ -504,6 +592,8 @@ async function run(promise) {
   catch (e) { toast((e && e.message) || 'Something went wrong. Try again.'); return null; }
   finally { clearTimeout(timer); if (--busyCount === 0) busyNode.classList.remove('show'); }
 }
+
+const openDialog = modal => openModal(modal);
 
 function openModal(modal) {
   const backdrop = el('div', { class: 'backdrop' }, modal);
@@ -724,7 +814,7 @@ function cardEditor(card, isNew, ctx = {}) {
   });
 }
 
-return { reducedMotion, el, toast, loaderAfter, run, confirmDialog, textDialog, projectEditor, cardEditor };
+return { reducedMotion, el, toast, loaderAfter, run, openDialog, confirmDialog, textDialog, projectEditor, cardEditor };
 })();
 const __card = (() => {
 const { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } = __schema;
@@ -1063,12 +1153,45 @@ const store = remote ? remoteStore : localStore;
 
 return { store };
 })();
+const __about = (() => {
+const { CHANGELOG, VERSION, SERVER_API } = __changelog;
+const { formatDate } = __schema;
+const { store } = __store;
+const { el, openDialog } = __ui;
+const versionText = 'Version ' + VERSION;
+
+function openChangelog() {
+  const behind = store.remote && store.api < SERVER_API;
+  const list = el('div', { class: 'changelog' });
+  for (const e of CHANGELOG) {
+    const waiting = store.remote && e.api && store.api < e.api;
+    list.append(el('article', { class: 'changelog-entry' },
+      el('h3', {}, 'Version ' + e.version, el('span', { class: 'changelog-date', text: formatDate(e.date) }),
+        waiting ? el('span', { class: 'changelog-wait', text: 'Not active yet' }) : null),
+      el('ul', {}, ...e.items.map(([kind, text]) => el('li', {}, el('span', { class: 'chip chip-' + kind.toLowerCase(), text: kind }), ' ' + text))),
+      el('p', { class: 'changelog-use' }, el('b', { text: 'In use: ' }), e.use)));
+  }
+  const close = el('button', { class: 'btn btn-primary', type: 'button', text: 'Close' });
+  const modal = el('div', { class: 'modal modal-big', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Changelog' },
+    el('h2', { text: 'Changelog' }),
+    el('p', { text: `You are on version ${VERSION}. Newest changes first.` }),
+    behind && store.me.admin ? el('p', { class: 'form-note', text: 'Entries marked “Not active yet” are waiting for the latest Code.gs to be pasted and deployed.' }) : null,
+    list, el('div', { class: 'modal-actions' }, close));
+  const shut = openDialog(modal);
+  close.addEventListener('click', shut);
+  modal.addEventListener('dismiss', shut);
+  close.focus();
+}
+
+return { versionText, openChangelog };
+})();
 const __projects = (() => {
 const { store } = __store;
 const { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatDate } = __schema;
 const { el, toast, loaderAfter, confirmDialog, projectEditor, run } = __ui;
 const { nav } = __nav;
 const { toggleLegend } = __legend;
+const { versionText, openChangelog } = __about;
 const flag = v => v === true || String(v).toLowerCase() === 'true';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let showArchive = false, query = '';
@@ -1119,7 +1242,9 @@ function mountProjects(root) {
         people),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
         el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }),
-          el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null);
+          el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null,
+      el('footer', { class: 'page-foot' }, el('span', { class: 'version', text: versionText }),
+        el('button', { class: 'btn', type: 'button', text: 'Changelog', 'aria-label': 'Open the changelog', onclick: () => openChangelog() })));
   root.replaceChildren(screen);
   let current = [];
 
@@ -1263,6 +1388,7 @@ const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderA
 const { todoText } = __report;
 const { drawCard } = __card;
 const { toggleLegend, legendOpen, closeLegend } = __legend;
+const { versionText, openChangelog } = __about;
 const { nav } = __nav;
 const MIN_W = 180, MAX_W = 640;
 const REFRESH_MS = 30000;
@@ -1305,7 +1431,9 @@ function mountCanvas(root, source) {
   const empty = el('div', { class: 'canvas-empty', hidden: true, text: byAssignee ? 'No tasks are assigned to ' + source.name + '.' : 'This canvas is empty.' });
   const areaBox = el('div', { class: 'area-box', hidden: true });
   const viewport = el('div', { class: 'viewport' }, world, empty, areaBox,
-    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit · drag a card’s right edge to resize' }));
+    el('div', { class: 'canvas-hint' },
+      el('button', { class: 'version-link', type: 'button', text: versionText, 'aria-label': versionText + '. Open the changelog', onclick: () => openChangelog() }),
+      ' · Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit · drag a card’s right edge to resize'));
   const btn = (text, onclick, cls = '', label) => el('button', { class: 'btn ' + cls, type: 'button', text, onclick, 'aria-label': label || text });
   const groupKeys = byAssignee ? ['status', 'priority', 'deadline', 'project'] : ['status', 'type', 'priority', 'deadline'];
   const groupSelect = el('select', { class: 'btn', id: 'group-by', 'aria-label': 'Group by' }, el('option', { value: '', text: 'Group by…' }),

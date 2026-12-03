@@ -21,6 +21,12 @@ through Google Apps Script and stores everything in a Google Sheet via `appsscri
   `js/card.js` tags with its `mark` helper. Add the matching entry to `js/legendinfo.js` in the
   same change.
 
+- **Every change that reaches users adds a changelog entry.** If `css/`, `js/`, `index.html` or
+  `appsscript/Code.gs` differ from the last commit, the top version in `js/changelog.js` must be
+  higher than the committed one. Entries are short: what was added, changed, fixed or removed, and
+  how it changes usage. Set `api` on an entry that needs a newer `Code.gs`, and keep `SERVER_API`
+  in step with `boot()`.
+
 ## Rules the build cannot enforce
 
 - A change to how a card or project row looks ships with its legend entry.

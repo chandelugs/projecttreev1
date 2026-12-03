@@ -3,7 +3,7 @@
 Run after any change to css/ or js/:  python3 build.py"""
 import re, pathlib
 root = pathlib.Path(__file__).parent
-ORDER = ['schema', 'nav', 'ui', 'card', 'legendinfo', 'legend', 'store', 'projects', 'report', 'canvas', 'completed', 'changes', 'main']  # dependencies first
+ORDER = ['schema', 'changelog', 'nav', 'ui', 'card', 'legendinfo', 'legend', 'store', 'about', 'projects', 'report', 'canvas', 'completed', 'changes', 'main']  # dependencies first
 
 # Apps Script removes "//" comments from the page before serving it, and its remover only
 # understands '…' and "…" strings. A "//" inside a `template` or a /regex/ is cut off mid-line,
@@ -112,5 +112,18 @@ if shutil.which('node'):
         raise SystemExit('Build stopped: the legend (js/legendinfo.js) has no entry for: ' + ', '.join(missing))
 else:
     print('warning: node not found, legend coverage not checked')
+# Every change that reaches users needs a changelog entry. If the page sources or Code.gs differ
+# from the last commit, the top version in js/changelog.js must be higher than the committed one.
+def top_version(text):
+    m = re.search(r"\{ version: (\d+),", text)
+    return int(m.group(1)) if m else 0
+VERSION = top_version((root / 'js' / 'changelog.js').read_text())
+if shutil.which('git'):
+    last = subprocess.run(['git', 'show', 'HEAD:js/changelog.js'], cwd=root, capture_output=True, text=True)
+    committed = top_version(last.stdout) if last.returncode == 0 else 0
+    changed = subprocess.run(['git', 'status', '--porcelain', '--', 'css', 'js', 'index.html', 'appsscript/Code.gs'], cwd=root, capture_output=True, text=True).stdout
+    changed = [l for l in changed.splitlines() if not l.endswith('js/changelog.js')]
+    if changed and committed and VERSION <= committed:
+        raise SystemExit(f'Build stopped: the page or server changed but js/changelog.js is still at version {VERSION}. Add an entry for this change.')
 (root / 'appsscript' / 'index.html').write_text(html)
-print('wrote appsscript/index.html', len(html), 'bytes')
+print('wrote appsscript/index.html', len(html), 'bytes, version', VERSION)

@@ -42,6 +42,9 @@ export async function run(promise) {
   finally { clearTimeout(timer); if (--busyCount === 0) busyNode.classList.remove('show'); }
 }
 
+// For dialogs built outside this file: shows the element as a modal and returns a function that closes it.
+export const openDialog = modal => openModal(modal);
+
 function openModal(modal) {
   const backdrop = el('div', { class: 'backdrop' }, modal);
   const previous = document.activeElement;

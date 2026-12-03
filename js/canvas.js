@@ -4,6 +4,7 @@ import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loader
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
 import { toggleLegend, legendOpen, closeLegend } from './legend.js';
+import { versionText, openChangelog } from './about.js';
 import { nav } from './nav.js';
 
 const MIN_W = 180, MAX_W = 640;
@@ -55,7 +56,9 @@ export function mountCanvas(root, source) {
   const empty = el('div', { class: 'canvas-empty', hidden: true, text: byAssignee ? 'No tasks are assigned to ' + source.name + '.' : 'This canvas is empty.' });
   const areaBox = el('div', { class: 'area-box', hidden: true });
   const viewport = el('div', { class: 'viewport' }, world, empty, areaBox,
-    el('div', { class: 'canvas-hint', text: 'Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit · drag a card’s right edge to resize' }));
+    el('div', { class: 'canvas-hint' },
+      el('button', { class: 'version-link', type: 'button', text: versionText, 'aria-label': versionText + '. Open the changelog', onclick: () => openChangelog() }),
+      ' · Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit · drag a card’s right edge to resize'));
   const btn = (text, onclick, cls = '', label) => el('button', { class: 'btn ' + cls, type: 'button', text, onclick, 'aria-label': label || text });
   const groupKeys = byAssignee ? ['status', 'priority', 'deadline', 'project'] : ['status', 'type', 'priority', 'deadline'];
   const groupSelect = el('select', { class: 'btn', id: 'group-by', 'aria-label': 'Group by' }, el('option', { value: '', text: 'Group by…' }),

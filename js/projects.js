@@ -3,6 +3,7 @@ import { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatD
 import { el, toast, loaderAfter, confirmDialog, projectEditor, run } from './ui.js';
 import { nav } from './nav.js';
 import { toggleLegend } from './legend.js';
+import { versionText, openChangelog } from './about.js';
 
 // The Sheet may hand a tick box back as true or as the text "true".
 const flag = v => v === true || String(v).toLowerCase() === 'true';
@@ -58,7 +59,9 @@ export function mountProjects(root) {
         people),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
         el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }),
-          el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null);
+          el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null,
+      el('footer', { class: 'page-foot' }, el('span', { class: 'version', text: versionText }),
+        el('button', { class: 'btn', type: 'button', text: 'Changelog', 'aria-label': 'Open the changelog', onclick: () => openChangelog() })));
   root.replaceChildren(screen);
   let current = [];
 
