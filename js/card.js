@@ -7,7 +7,8 @@ import { el } from './ui.js';
 
 const mark = (name, node) => { node.dataset.mark = name; return node; };
 
-// opts: showProject (label the card with its project instead of its type), meName (the signed-in
+// opts: showProject (label the card with its project instead of its type), onProject (called when
+// that project label is pressed), meName (the signed-in
 // person's assignee name), onEdit (omit for a card that cannot be edited), resizable.
 export function drawCard(node, card, opts = {}) {
   node.dataset.type = card.type;
@@ -36,9 +37,14 @@ export function drawCard(node, card, opts = {}) {
   const links = parseLinks(card.links);
   const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
     el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
+  // On a person's canvas the label is the project's name, and pressing it opens that project.
+  const typeLabel = opts.showProject
+    ? (opts.onProject ? el('button', { class: 'card-type card-project', type: 'button', text: card.projectName || '', 'aria-label': 'Open project ' + (card.projectName || ''), onclick: opts.onProject })
+      : el('span', { class: 'card-type card-project', text: card.projectName || '' }))
+    : el('span', { class: 'card-type', text: isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) });
   const body = el('div', { class: 'card-body' },
     el('div', { class: 'card-top' },
-      el('span', { class: 'card-type', text: opts.showProject ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
+      typeLabel,
       opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
     newBadge, el('div', { class: 'card-title', text: card.title }), meta,
     card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);

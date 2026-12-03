@@ -27,7 +27,7 @@ function build() {
       const entry = el('div', { class: 'legend-entry' }, el('p', { class: 'legend-caption' }, el('b', { text: e.term }), ' ' + e.caption));
       if (e.card) {
         const card = el('div', { class: 'card' + (e.sample === 'selected' ? ' selected' : '') });
-        drawCard(card, e.card, { meName: '' });
+        drawCard(card, e.card, { meName: '', ...(e.opts || {}) });
         entry.append(card);
       } else {
         const node = sample(e.sample);

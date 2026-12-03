@@ -43,6 +43,10 @@ export const LEGEND = [
     { term: 'Notes', caption: 'Shown in full under the card details.', covers: ['mark:notes'],
       card: task({ title: 'Edge paint trial', notes: 'Second coat cracked on the first sample. Trying a thinner mix.' }) },
   ] },
+  { group: 'On a person’s canvas', entries: [
+    { term: 'Project name', caption: 'Each task is labelled with its project. Press the name to open that project with the task selected.', covers: ['sample:project-label'],
+      card: task({ title: 'Shortlist six colourways', status: 'doing', projectName: 'CNY Collection' }), opts: { showProject: true } },
+  ] },
   { group: 'Between cards', entries: [
     { term: 'Linked', caption: 'A line joins a task to each requirement it serves.', covers: ['sample:linked'], sample: 'linked' },
     { term: 'Floater', caption: 'A task with no line. It is not linked to any requirement.', covers: ['sample:floater'], sample: 'floater' },

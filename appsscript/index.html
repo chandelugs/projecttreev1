@@ -150,6 +150,9 @@ button, input, select { font: inherit; color: inherit; }
 .due-chip { display: inline-block; padding: 1px 7px; border-radius: 4px; border: 1.5px solid var(--danger); color: var(--danger); font-weight: 700; font-size: 12px; }
 .due-chip.due-solid { background: var(--danger); color: var(--surface); }
 .card[data-due="today"] .card-body, .card[data-due="overdue"] .card-body { background: var(--urgent-bg); }
+.card-project { border: 0; background: none; padding: 0; font-family: inherit; text-align: left; overflow-wrap: anywhere; }
+button.card-project { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; color: var(--accent); }
+button.card-project:hover { text-decoration-thickness: 2px; }
 .card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; border-top: 1px solid var(--line); padding-top: 7px; }
 .card-link { font-size: 13px; font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
 .card-link:hover { text-decoration-thickness: 2px; }
@@ -493,6 +496,8 @@ const __changelog = (() => {
 const SERVER_API = 4;
 
 const CHANGELOG = [
+  { version: 31, date: '2026-12-03', items: [['Added', 'On a person’s canvas, a task’s project name is now a link to that project.']],
+    use: 'Press the project name on a task to jump to its project; the task is selected and centred.' },
   { version: 30, date: '2026-12-03', items: [['Added', '“Due today” label with a tinted card.'], ['Added', '“Due soon” label for deadlines within two working days (weekends not counted).'], ['Changed', 'Overdue cards now use the same solid label and tint.']],
     use: 'Tinted cards need action today or are late; an outlined label means the deadline is close.' },
   { version: 29, date: '2026-12-03', items: [['Added', 'Changelog and version number at the bottom of the page.']],
@@ -865,9 +870,13 @@ function drawCard(node, card, opts = {}) {
   const links = parseLinks(card.links);
   const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
     el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
+  const typeLabel = opts.showProject
+    ? (opts.onProject ? el('button', { class: 'card-type card-project', type: 'button', text: card.projectName || '', 'aria-label': 'Open project ' + (card.projectName || ''), onclick: opts.onProject })
+      : el('span', { class: 'card-type card-project', text: card.projectName || '' }))
+    : el('span', { class: 'card-type', text: isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) });
   const body = el('div', { class: 'card-body' },
     el('div', { class: 'card-top' },
-      el('span', { class: 'card-type', text: opts.showProject ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
+      typeLabel,
       opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
     newBadge, el('div', { class: 'card-title', text: card.title }), meta,
     card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
@@ -917,6 +926,10 @@ const LEGEND = [
     { term: 'Notes', caption: 'Shown in full under the card details.', covers: ['mark:notes'],
       card: task({ title: 'Edge paint trial', notes: 'Second coat cracked on the first sample. Trying a thinner mix.' }) },
   ] },
+  { group: 'On a person’s canvas', entries: [
+    { term: 'Project name', caption: 'Each task is labelled with its project. Press the name to open that project with the task selected.', covers: ['sample:project-label'],
+      card: task({ title: 'Shortlist six colourways', status: 'doing', projectName: 'CNY Collection' }), opts: { showProject: true } },
+  ] },
   { group: 'Between cards', entries: [
     { term: 'Linked', caption: 'A line joins a task to each requirement it serves.', covers: ['sample:linked'], sample: 'linked' },
     { term: 'Floater', caption: 'A task with no line. It is not linked to any requirement.', covers: ['sample:floater'], sample: 'floater' },
@@ -959,7 +972,7 @@ function build() {
       const entry = el('div', { class: 'legend-entry' }, el('p', { class: 'legend-caption' }, el('b', { text: e.term }), ' ' + e.caption));
       if (e.card) {
         const card = el('div', { class: 'card' + (e.sample === 'selected' ? ' selected' : '') });
-        drawCard(card, e.card, { meName: '' });
+        drawCard(card, e.card, { meName: '', ...(e.opts || {}) });
         entry.append(card);
       } else {
         const node = sample(e.sample);
@@ -1434,6 +1447,7 @@ const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 
 const UNDO_DEPTH = 30;
 const undoStacks = new Map();
+let focusOnOpen = null;
 
 function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
@@ -1613,7 +1627,8 @@ function mountCanvas(root, source) {
       world.append(node);
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
-    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true });
+    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true,
+      onProject: () => { focusOnOpen = { projectId: card.projectId, cardId: card.id }; nav.go('p-' + card.projectId); } });
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -2005,6 +2020,11 @@ function mountCanvas(root, source) {
     if (byAssignee && fresh && data.cards.length) { const l = stack(STATUSES.map(o => ({ label: o.label, cards: data.cards.filter(c => c.status === o.id).sort(byDue) })), true); Object.assign(view.positions, l.targets); for (const id of nodes.keys()) placeCard(id); setLabels(l.labels); view.camera = null; }
     Object.assign(cam, view.camera || fitView());
     applyCamera();
+    if (focusOnOpen && !byAssignee && focusOnOpen.projectId === source.id && cards.has(focusOnOpen.cardId)) {
+      commands.select([focusOnOpen.cardId]);
+      flyTo(fitView(view.positions, [focusOnOpen.cardId]));
+    }
+    focusOnOpen = null;
     document.fonts?.ready.then(() => {
       if (!alive) return;
       for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });

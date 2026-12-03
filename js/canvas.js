@@ -21,6 +21,9 @@ const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 // the page stays open (moving between screens keeps it; reloading the page clears it).
 const UNDO_DEPTH = 30;
 const undoStacks = new Map();
+// Set when a task's project label is pressed on a person's canvas: the project canvas that
+// opens next selects that card and moves the camera to it.
+let focusOnOpen = null;
 
 export function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
@@ -209,7 +212,8 @@ export function mountCanvas(root, source) {
       world.append(node);
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
-    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true });
+    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true,
+      onProject: () => { focusOnOpen = { projectId: card.projectId, cardId: card.id }; nav.go('p-' + card.projectId); } });
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -623,6 +627,11 @@ export function mountCanvas(root, source) {
     if (byAssignee && fresh && data.cards.length) { const l = stack(STATUSES.map(o => ({ label: o.label, cards: data.cards.filter(c => c.status === o.id).sort(byDue) })), true); Object.assign(view.positions, l.targets); for (const id of nodes.keys()) placeCard(id); setLabels(l.labels); view.camera = null; }
     Object.assign(cam, view.camera || fitView());
     applyCamera();
+    if (focusOnOpen && !byAssignee && focusOnOpen.projectId === source.id && cards.has(focusOnOpen.cardId)) {
+      commands.select([focusOnOpen.cardId]);
+      flyTo(fitView(view.positions, [focusOnOpen.cardId]));
+    }
+    focusOnOpen = null;
     // Card heights shift once web fonts arrive; re-measure so links stay centred.
     document.fonts?.ready.then(() => {
       if (!alive) return;
