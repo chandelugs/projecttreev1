@@ -1,0 +1,38 @@
+// Draws the inside of a card. The canvas and the legend both use this, so the legend always
+// shows cards exactly as they really look.
+// Every visual marker a card can carry goes through the mark helper below. The build reads those
+// names and refuses to finish unless the legend (js/legendinfo.js) explains each one.
+import { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } from './schema.js';
+import { el } from './ui.js';
+
+const mark = (name, node) => { node.dataset.mark = name; return node; };
+
+// opts: showProject (label the card with its project instead of its type), meName (the signed-in
+// person's assignee name), onEdit (omit for a card that cannot be edited), resizable.
+export function drawCard(node, card, opts = {}) {
+  node.dataset.type = card.type;
+  node.dataset.status = card.status;
+  node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
+  const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
+  if (card.assignee) meta.append(el('b', { text: card.assignee }));
+  if (card.due) meta.append(isOverdue(card) ? mark('overdue', el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) })) : el('span', { text: 'Due ' + formatDate(card.due) }));
+  if (card.priority) {
+    const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
+    meta.append(card.priority === 'high' ? mark('high-priority', p) : p);
+  }
+  if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) })));
+  const unseen = card.type === 'task' && flag(card.unseen);
+  node.dataset.unseen = unseen ? 'yes' : '';
+  const newBadge = unseen ? mark('not-yet-seen', el('div', { class: 'card-new', text: card.assignee === opts.meName ? 'New for you' : 'Not yet seen by ' + card.assignee })) : null;
+  const links = parseLinks(card.links);
+  const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
+    el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
+  const body = el('div', { class: 'card-body' },
+    el('div', { class: 'card-top' },
+      el('span', { class: 'card-type', text: opts.showProject ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
+      opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
+    newBadge, el('div', { class: 'card-title', text: card.title }), meta,
+    card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
+  node.replaceChildren(body);
+  if (opts.resizable) node.append(el('div', { class: 'card-resize', title: 'Drag to resize' }));
+}

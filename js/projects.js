@@ -2,6 +2,7 @@ import { store } from './store.js';
 import { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatDate } from './schema.js';
 import { el, toast, loaderAfter, confirmDialog, projectEditor, run } from './ui.js';
 import { nav } from './nav.js';
+import { toggleLegend } from './legend.js';
 
 // The Sheet may hand a tick box back as true or as the text "true".
 const flag = v => v === true || String(v).toLowerCase() === 'true';
@@ -50,7 +51,8 @@ export function mountProjects(root) {
   const inner = el('div', { class: 'projects-inner' });
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
-      el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
+      el('header', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
+        el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         people),

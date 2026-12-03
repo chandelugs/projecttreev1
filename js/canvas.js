@@ -2,6 +2,8 @@ import { store } from './store.js';
 import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
+import { drawCard } from './card.js';
+import { toggleLegend, legendOpen, closeLegend } from './legend.js';
 import { nav } from './nav.js';
 
 const MIN_W = 180, MAX_W = 640;
@@ -106,7 +108,8 @@ export function mountCanvas(root, source) {
         btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
         btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
         btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards')),
-      store.remote ? el('div', { class: 'topbar-group sync' }, syncStatus, btn('Refresh', () => refresh(true), '', 'Refresh now')) : null),
+      store.remote ? el('div', { class: 'topbar-group sync' }, syncStatus, btn('Refresh', () => refresh(true), '', 'Refresh now')) : null,
+      btn('Legend', () => toggleLegend(), '', 'Show or hide the legend')),
     viewport);
   root.replaceChildren(screen);
 
@@ -202,28 +205,8 @@ export function mountCanvas(root, source) {
       nodes.set(card.id, node);
       world.append(node);
     }
-    node.dataset.type = card.type;
-    node.dataset.status = card.status;
-    node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
-    const links = parseLinks(card.links);
-    const linkList = links.length ? el('div', { class: 'card-links' }, ...links.map(l =>
-      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) }))) : null;
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
-    const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
-    if (card.assignee) meta.append(el('b', { text: card.assignee }));
-    if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
-    if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
-    if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(el('span', { text: 'Assigned ' + formatDate(card.assignedAt) }));
-    const unseen = card.type === 'task' && flag(card.unseen);
-    node.dataset.unseen = unseen ? 'yes' : '';
-    const newBadge = unseen ? el('div', { class: 'card-new', text: card.assignee === store.me.name ? 'New for you' : 'Not yet seen by ' + card.assignee }) : null;
-    node.replaceChildren(el('div', { class: 'card-body' },
-      el('div', { class: 'card-top' },
-        el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
-        el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
-      newBadge, el('div', { class: 'card-title', text: card.title }), meta,
-      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null, linkList),
-      el('div', { class: 'card-resize', title: 'Drag to resize' }));
+    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true });
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -604,6 +587,7 @@ export function mountCanvas(root, source) {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); commands.undo(); return; }
     if (e.key !== 'Escape') return;
+    if (legendOpen()) { closeLegend(); return; }
     if (selected.size) commands.select([]); else if (selectMode) setSelectMode(false);
   };
   document.addEventListener('keydown', onKey);

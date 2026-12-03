@@ -188,6 +188,29 @@ button, input, select { font: inherit; color: inherit; }
 .sync-status.stale { color: var(--danger); font-weight: 600; }
 .field select:disabled { opacity: .6; }
 
+/* Legend panel */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.legend-panel {
+  position: fixed; z-index: 15; top: 0; right: 0; bottom: 0; width: min(360px, 100%); overflow-y: auto;
+  background: var(--bg); border-left: 1px solid var(--line); box-shadow: var(--shadow);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) 16px;
+  transform: translateX(105%); transition: transform 300ms ease-in;
+}
+.legend-panel.show { transform: none; transition-timing-function: ease-out; }
+.legend-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.legend-head h2 { font: 500 20px/1.2 var(--font-display); margin: 0; }
+.legend-body { display: flex; flex-direction: column; gap: 22px; }
+.legend-group { display: flex; flex-direction: column; gap: 14px; }
+.legend-group .section-title { margin: 0; }
+.legend-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.legend-caption { margin: 0; font-size: 13px; color: var(--muted); }
+.legend-caption b { color: var(--ink); font-weight: 600; }
+.legend-panel .card { position: relative; width: 100%; cursor: default; }
+.legend-line { width: 120px; height: 28px; }
+.legend-line line { stroke: var(--link); stroke-width: 2; stroke-linecap: round; }
+.legend-row { width: 100%; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .legend-panel { transition: none; } }
+
 /* Dialogs */
 .backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(10,14,20,.45); display: grid; place-items: center; padding: 16px; opacity: 0; transition: opacity 200ms ease-out; }
 .backdrop.show { opacity: 1; }
@@ -703,6 +726,146 @@ function cardEditor(card, isNew, ctx = {}) {
 
 return { reducedMotion, el, toast, loaderAfter, run, confirmDialog, textDialog, projectEditor, cardEditor };
 })();
+const __card = (() => {
+const { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } = __schema;
+const { el } = __ui;
+const mark = (name, node) => { node.dataset.mark = name; return node; };
+
+function drawCard(node, card, opts = {}) {
+  node.dataset.type = card.type;
+  node.dataset.status = card.status;
+  node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
+  const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
+  if (card.assignee) meta.append(el('b', { text: card.assignee }));
+  if (card.due) meta.append(isOverdue(card) ? mark('overdue', el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) })) : el('span', { text: 'Due ' + formatDate(card.due) }));
+  if (card.priority) {
+    const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
+    meta.append(card.priority === 'high' ? mark('high-priority', p) : p);
+  }
+  if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) })));
+  const unseen = card.type === 'task' && flag(card.unseen);
+  node.dataset.unseen = unseen ? 'yes' : '';
+  const newBadge = unseen ? mark('not-yet-seen', el('div', { class: 'card-new', text: card.assignee === opts.meName ? 'New for you' : 'Not yet seen by ' + card.assignee })) : null;
+  const links = parseLinks(card.links);
+  const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
+    el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
+  const body = el('div', { class: 'card-body' },
+    el('div', { class: 'card-top' },
+      el('span', { class: 'card-type', text: opts.showProject ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
+      opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
+    newBadge, el('div', { class: 'card-title', text: card.title }), meta,
+    card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
+  node.replaceChildren(body);
+  if (opts.resizable) node.append(el('div', { class: 'card-resize', title: 'Drag to resize' }));
+}
+
+return { drawCard };
+})();
+const __legendinfo = (() => {
+const { todayISO, addDays } = __schema;
+const base = { title: 'Example card', status: 'todo', assignee: '', due: '', priority: '', notes: '', links: '', requirements: [] };
+const task = extra => ({ ...base, type: 'task', ...extra });
+const requirement = extra => ({ ...base, type: 'requirement', ...extra });
+
+const LEGEND = [
+  { group: 'Card types', entries: [
+    { term: 'Requirement', caption: 'Something the project must achieve.', covers: ['type:requirement'],
+      card: requirement({ title: 'Colour range confirmed', status: 'doing', assignee: 'Cindy' }) },
+    { term: 'Task', caption: 'A piece of work, usually linked to a requirement.', covers: ['type:task'],
+      card: task({ title: 'Shortlist six colourways', status: 'doing', assignee: 'Cindy', due: addDays(todayISO(), 9) }) },
+    { term: 'Documentation', caption: 'One per project, added automatically. It cannot be deleted. Keep the Drive folder and Slack thread here.', covers: ['kind:documentation', 'mark:links'],
+      card: requirement({ kind: 'documentation', title: 'Documentation', links: 'Drive folder | https://drive.google.com/\nSlack thread | https://slack.com/' }) },
+  ] },
+  { group: 'Status, shown by the edge colour', entries: [
+    { term: 'To do', caption: 'Not started.', covers: ['status:todo'], card: task({ title: 'Request leather swatches', status: 'todo' }) },
+    { term: 'Doing', caption: 'In progress.', covers: ['status:doing'], card: task({ title: 'Model buckle v2', status: 'doing' }) },
+    { term: 'Done', caption: 'Finished. The date it was marked Done is recorded.', covers: ['status:done'], card: task({ title: 'Approve stitch sample', status: 'done' }) },
+    { term: 'Flagged', caption: 'Needs attention or is blocked.', covers: ['status:flagged'], card: task({ title: 'Tannery delayed', status: 'flagged' }) },
+  ] },
+  { group: 'Markers on a card', entries: [
+    { term: 'Overdue', caption: 'The due date has passed and the card is not Done.', covers: ['mark:overdue'],
+      card: task({ title: 'Send drawings to vendor', assignee: 'Reynard', due: addDays(todayISO(), -3) }) },
+    { term: 'High priority', caption: 'Shown in bold. Low and Medium are shown in plain text.', covers: ['mark:high-priority'],
+      card: task({ title: 'Confirm clasp tolerance', assignee: 'Reynard', priority: 'high' }) },
+    { term: 'Not yet seen', caption: 'Given to someone who has not opened it yet. Only that person can clear it, by opening or changing the task. They see “New for you”.', covers: ['mark:not-yet-seen', 'mark:assigned-date'],
+      card: task({ title: 'Photograph samples', assignee: 'Jie Lin', unseen: true, assignedAt: todayISO() }) },
+    { term: 'Notes', caption: 'Shown in full under the card details.', covers: ['mark:notes'],
+      card: task({ title: 'Edge paint trial', notes: 'Second coat cracked on the first sample. Trying a thinner mix.' }) },
+  ] },
+  { group: 'Between cards', entries: [
+    { term: 'Linked', caption: 'A line joins a task to each requirement it serves.', covers: ['sample:linked'], sample: 'linked' },
+    { term: 'Floater', caption: 'A task with no line. It is not linked to any requirement.', covers: ['sample:floater'], sample: 'floater' },
+    { term: 'Selected', caption: 'Click a card, or drag a box with Select area. Drag any selected card to move them all.', covers: ['sample:selected'], sample: 'selected',
+      card: task({ title: 'Selected card' }) },
+  ] },
+  { group: 'On the Project Tree page', entries: [
+    { term: 'Critical', caption: 'Marked by an admin and listed first.', covers: ['sample:critical'], sample: 'critical' },
+    { term: 'Red outline', caption: 'The project has no tasks, or every task is Done.', covers: ['sample:idle'], sample: 'idle' },
+  ] },
+];
+
+return { LEGEND };
+})();
+const __legend = (() => {
+const { LEGEND } = __legendinfo;
+const { drawCard } = __card;
+const { el } = __ui;
+let panel = null;
+
+function sample(kind) {
+  if (kind === 'linked') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'legend-line'); svg.setAttribute('viewBox', '0 0 120 28'); svg.setAttribute('aria-hidden', 'true');
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', '6'); line.setAttribute('y1', '22'); line.setAttribute('x2', '114'); line.setAttribute('y2', '6');
+    svg.append(line);
+    return svg;
+  }
+  if (kind === 'critical') return el('span', { class: 'critical-badge', text: 'Critical' });
+  if (kind === 'idle') return el('div', { class: 'project-open no-tasks legend-row' }, el('span', { class: 'project-name', text: 'Project name' }), el('span', { class: 'project-meta', text: '2 requirements · 0 tasks' }));
+  return null;
+}
+
+function build() {
+  const body = el('div', { class: 'legend-body' });
+  for (const g of LEGEND) {
+    const section = el('section', { class: 'legend-group' }, el('h3', { class: 'section-title', text: g.group }));
+    for (const e of g.entries) {
+      const entry = el('div', { class: 'legend-entry' }, el('p', { class: 'legend-caption' }, el('b', { text: e.term }), ' ' + e.caption));
+      if (e.card) {
+        const card = el('div', { class: 'card' + (e.sample === 'selected' ? ' selected' : '') });
+        drawCard(card, e.card, { meName: '' });
+        entry.append(card);
+      } else {
+        const node = sample(e.sample);
+        if (node) entry.append(node);
+      }
+      section.append(entry);
+    }
+    body.append(section);
+  }
+  return el('aside', { class: 'legend-panel', id: 'legend-panel', 'aria-label': 'Legend' },
+    el('div', { class: 'legend-head' }, el('h2', { text: 'Legend' }),
+      el('button', { class: 'btn', type: 'button', text: 'Close', 'aria-label': 'Close legend', onclick: closeLegend })),
+    body);
+}
+
+function closeLegend() {
+  if (!panel) return;
+  const old = panel; panel = null;
+  old.classList.remove('show');
+  setTimeout(() => old.remove(), 320);
+}
+function toggleLegend() {
+  if (panel) return closeLegend();
+  panel = build();
+  document.body.append(panel);
+  requestAnimationFrame(() => panel && panel.classList.add('show'));
+}
+const legendOpen = () => !!panel;
+
+return { closeLegend, toggleLegend, legendOpen };
+})();
 const __store = (() => {
 const { summarise, todayISO } = __schema;
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
@@ -905,6 +1068,7 @@ const { store } = __store;
 const { CARD_TYPES, ASSIGNEES, PROJECT_FIELDS, PROJECT_GROUPINGS, slug, formatDate } = __schema;
 const { el, toast, loaderAfter, confirmDialog, projectEditor, run } = __ui;
 const { nav } = __nav;
+const { toggleLegend } = __legend;
 const flag = v => v === true || String(v).toLowerCase() === 'true';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let showArchive = false, query = '';
@@ -948,7 +1112,8 @@ function mountProjects(root) {
   const inner = el('div', { class: 'projects-inner' });
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
-      el('header', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
+      el('header', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
+        el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         people),
@@ -1096,6 +1261,8 @@ const { store } = __store;
 const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
+const { drawCard } = __card;
+const { toggleLegend, legendOpen, closeLegend } = __legend;
 const { nav } = __nav;
 const MIN_W = 180, MAX_W = 640;
 const REFRESH_MS = 30000;
@@ -1188,7 +1355,8 @@ function mountCanvas(root, source) {
         btn('−', () => zoomBy(1 / 1.25), 'btn-icon', 'Zoom out'), readout,
         btn('+', () => zoomBy(1.25), 'btn-icon', 'Zoom in'),
         btn('Fit', () => flyTo(fitView()), '', 'Zoom to fit all cards')),
-      store.remote ? el('div', { class: 'topbar-group sync' }, syncStatus, btn('Refresh', () => refresh(true), '', 'Refresh now')) : null),
+      store.remote ? el('div', { class: 'topbar-group sync' }, syncStatus, btn('Refresh', () => refresh(true), '', 'Refresh now')) : null,
+      btn('Legend', () => toggleLegend(), '', 'Show or hide the legend')),
     viewport);
   root.replaceChildren(screen);
 
@@ -1281,28 +1449,8 @@ function mountCanvas(root, source) {
       nodes.set(card.id, node);
       world.append(node);
     }
-    node.dataset.type = card.type;
-    node.dataset.status = card.status;
-    node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
-    const links = parseLinks(card.links);
-    const linkList = links.length ? el('div', { class: 'card-links' }, ...links.map(l =>
-      el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) }))) : null;
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
-    const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
-    if (card.assignee) meta.append(el('b', { text: card.assignee }));
-    if (card.due) meta.append(isOverdue(card) ? el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) }) : el('span', { text: 'Due ' + formatDate(card.due) }));
-    if (card.priority) meta.append(el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' }));
-    if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(el('span', { text: 'Assigned ' + formatDate(card.assignedAt) }));
-    const unseen = card.type === 'task' && flag(card.unseen);
-    node.dataset.unseen = unseen ? 'yes' : '';
-    const newBadge = unseen ? el('div', { class: 'card-new', text: card.assignee === store.me.name ? 'New for you' : 'Not yet seen by ' + card.assignee }) : null;
-    node.replaceChildren(el('div', { class: 'card-body' },
-      el('div', { class: 'card-top' },
-        el('span', { class: 'card-type', text: byAssignee ? card.projectName || '' : isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) }),
-        el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: () => editCard(card.id) })),
-      newBadge, el('div', { class: 'card-title', text: card.title }), meta,
-      card.notes ? el('div', { class: 'card-notes', text: card.notes }) : null, linkList),
-      el('div', { class: 'card-resize', title: 'Drag to resize' }));
+    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true });
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -1663,6 +1811,7 @@ function mountCanvas(root, source) {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); commands.undo(); return; }
     if (e.key !== 'Escape') return;
+    if (legendOpen()) { closeLegend(); return; }
     if (selected.size) commands.select([]); else if (selectMode) setSelectMode(false);
   };
   document.addEventListener('keydown', onKey);
@@ -1908,6 +2057,7 @@ const { mountProjects } = __projects;
 const { mountCanvas } = __canvas;
 const { mountCompleted } = __completed;
 const { mountChanges } = __changes;
+const { closeLegend } = __legend;
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 const app = document.getElementById('app');
@@ -1915,6 +2065,7 @@ let unmount = null;
 
 function route() {
   if (unmount) unmount();
+  closeLegend();
   const r = nav.route;
   const person = r.startsWith('a-') && ASSIGNEES.find(a => slug(a.id) === r.slice(2));
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });

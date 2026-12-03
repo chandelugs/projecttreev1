@@ -6,6 +6,7 @@ import { mountProjects } from './projects.js';
 import { mountCanvas } from './canvas.js';
 import { mountCompleted } from './completed.js';
 import { mountChanges } from './changes.js';
+import { closeLegend } from './legend.js';
 
 // Lets :active pressed states work in iOS Safari.
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -15,6 +16,7 @@ let unmount = null;
 
 function route() {
   if (unmount) unmount();
+  closeLegend();
   const r = nav.route;
   const person = r.startsWith('a-') && ASSIGNEES.find(a => slug(a.id) === r.slice(2));
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });

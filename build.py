@@ -3,7 +3,7 @@
 Run after any change to css/ or js/:  python3 build.py"""
 import re, pathlib
 root = pathlib.Path(__file__).parent
-ORDER = ['schema', 'nav', 'ui', 'store', 'projects', 'report', 'canvas', 'completed', 'changes', 'main']  # dependencies first
+ORDER = ['schema', 'nav', 'ui', 'card', 'legendinfo', 'legend', 'store', 'projects', 'report', 'canvas', 'completed', 'changes', 'main']  # dependencies first
 
 # Apps Script removes "//" comments from the page before serving it, and its remover only
 # understands '…' and "…" strings. A "//" inside a `template` or a /regex/ is cut off mid-line,
@@ -94,5 +94,23 @@ html = f"""<!doctype html>
 </body>
 </html>
 """
+# The legend must explain every card type, status and marker. Types and statuses come from
+# js/schema.js; markers are the names passed to mark('…') in js/card.js.
+import subprocess, json, shutil
+if shutil.which('node'):
+    probe = subprocess.run(['node', '--input-type=module', '-e',
+        "import { CARD_TYPES, STATUSES } from './js/schema.js'; import { LEGEND } from './js/legendinfo.js';"
+        "console.log(JSON.stringify({ types: CARD_TYPES.map(t => t.id), statuses: STATUSES.map(s => s.id), covers: LEGEND.flatMap(g => g.entries.flatMap(e => e.covers)) }))"],
+        cwd=root, capture_output=True, text=True)
+    if probe.returncode != 0:
+        raise SystemExit('Build stopped: could not read the legend.\n' + probe.stderr[-600:])
+    info = json.loads(probe.stdout)
+    marks = set(re.findall(r"mark\('([\w-]+)'", (root / 'js' / 'card.js').read_text()))
+    needed = [f'type:{t}' for t in info['types']] + ['kind:documentation'] + [f'status:{x}' for x in info['statuses']] + [f'mark:{m}' for m in sorted(marks)]
+    missing = [n for n in needed if n not in info['covers']]
+    if missing:
+        raise SystemExit('Build stopped: the legend (js/legendinfo.js) has no entry for: ' + ', '.join(missing))
+else:
+    print('warning: node not found, legend coverage not checked')
 (root / 'appsscript' / 'index.html').write_text(html)
 print('wrote appsscript/index.html', len(html), 'bytes')
