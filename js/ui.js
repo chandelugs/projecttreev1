@@ -233,10 +233,13 @@ export function cardEditor(card, isNew, ctx = {}) {
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
+    // ctx.project = { name, open } shows which project the card belongs to, as a link that opens it.
+    const projectLine = ctx.project ? el('p', { class: 'modal-project' }, 'Project: ',
+      el('button', { class: 'link-button', type: 'button', text: ctx.project.name, 'aria-label': 'Open project ' + ctx.project.name, onclick: () => { done(null); ctx.project.open(); } })) : null;
     // ctx.extra = { label, action } adds one more button that closes the dialog with that action.
     const extra = ctx.extra ? el('button', { class: 'btn', type: 'button', text: ctx.extra.label, onclick: () => done({ action: ctx.extra.action }) }) : null;
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
-      el('h2', { text: heading }), note, grid, error,
+      el('h2', { text: heading }), projectLine, note, grid, error,
       el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, extra, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { closed = true; close(); resolve(v); };

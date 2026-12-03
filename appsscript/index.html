@@ -253,6 +253,9 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 .modal-wide { width: min(640px, 100%); }
 .copy-text { width: 100%; min-height: 240px; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; white-space: pre-wrap; }
 
+.link-button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.link-button:hover { text-decoration-thickness: 2px; }
+
 /* Toast */
 .toast {
   position: fixed; z-index: 30; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 68px);
@@ -496,6 +499,8 @@ const __changelog = (() => {
 const SERVER_API = 4;
 
 const CHANGELOG = [
+  { version: 32, date: '2026-12-03', items: [['Added', 'A way back to the person’s tasks after jumping from a task to its project.'], ['Added', 'The project name, as a link, in the edit dialog on a person’s canvas.']],
+    use: 'After opening a project from a task, press “← My tasks” to return to where you were.' },
   { version: 31, date: '2026-12-03', items: [['Added', 'On a person’s canvas, a task’s project name is now a link to that project.']],
     use: 'Press the project name on a task to jump to its project; the task is selected and centred.' },
   { version: 30, date: '2026-12-03', items: [['Added', '“Due today” label with a tinted card.'], ['Added', '“Due soon” label for deadlines within two working days (weekends not counted).'], ['Changed', 'Overdue cards now use the same solid label and tint.']],
@@ -797,9 +802,11 @@ function cardEditor(card, isNew, ctx = {}) {
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const save = el('button', { class: 'btn btn-primary', type: 'submit', text: isNew ? 'Add ' + typeLabel.toLowerCase() : 'Save' });
+    const projectLine = ctx.project ? el('p', { class: 'modal-project' }, 'Project: ',
+      el('button', { class: 'link-button', type: 'button', text: ctx.project.name, 'aria-label': 'Open project ' + ctx.project.name, onclick: () => { done(null); ctx.project.open(); } })) : null;
     const extra = ctx.extra ? el('button', { class: 'btn', type: 'button', text: ctx.extra.label, onclick: () => done({ action: ctx.extra.action }) }) : null;
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading, novalidate: true },
-      el('h2', { text: heading }), note, grid, error,
+      el('h2', { text: heading }), projectLine, note, grid, error,
       el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, extra, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { closed = true; close(); resolve(v); };
@@ -1431,7 +1438,7 @@ return { todoText };
 })();
 const __canvas = (() => {
 const { store } = __store;
-const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO } = __schema;
+const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { drawCard } = __card;
@@ -1453,6 +1460,7 @@ function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
   const viewKey = byAssignee ? '@' + source.name : source.id;
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
+  const cameFrom = !byAssignee && focusOnOpen && focusOnOpen.projectId === source.id ? focusOnOpen.from || '' : '';
   let projects = [];
   let alive = true;
   let pending = 0, epoch = 0;
@@ -1515,6 +1523,7 @@ function mountCanvas(root, source) {
   const screen = el('div', { class: 'screen' },
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
+      cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
       title,
       store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
@@ -1619,6 +1628,10 @@ function mountCanvas(root, source) {
   }
 
   /* ---------- cards and links ---------- */
+  function openProjectOf(card) {
+    focusOnOpen = { projectId: card.projectId, cardId: card.id, from: source.name };
+    nav.go('p-' + card.projectId);
+  }
   function renderCard(card) {
     let node = nodes.get(card.id);
     if (!node) {
@@ -1628,7 +1641,7 @@ function mountCanvas(root, source) {
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true,
-      onProject: () => { focusOnOpen = { projectId: card.projectId, cardId: card.id }; nav.go('p-' + card.projectId); } });
+      onProject: () => openProjectOf(card) });
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -1709,7 +1722,8 @@ function mountCanvas(root, source) {
     const latest = Promise.resolve(marked).then(() => store.getCard(card.projectId, id)).catch(() => undefined);
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra });
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra,
+      project: byAssignee ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
       const before = cards.get(id), next = { ...before, unseen: true };

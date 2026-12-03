@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO } from './schema.js';
+import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
@@ -29,6 +29,8 @@ export function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
   const viewKey = byAssignee ? '@' + source.name : source.id;
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
+  // Set if this project was opened from a task on someone's canvas; that canvas is the way back.
+  const cameFrom = !byAssignee && focusOnOpen && focusOnOpen.projectId === source.id ? focusOnOpen.from || '' : '';
   let projects = [];
   let alive = true;
   // Saves run in the background; while any are in flight, refreshes are held back.
@@ -97,6 +99,7 @@ export function mountCanvas(root, source) {
   const screen = el('div', { class: 'screen' },
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
+      cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
       title,
       store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
@@ -204,6 +207,12 @@ export function mountCanvas(root, source) {
   }
 
   /* ---------- cards and links ---------- */
+  // From a person's canvas: open the task's project, select the task there, and remember which
+  // person's canvas to offer as the way back.
+  function openProjectOf(card) {
+    focusOnOpen = { projectId: card.projectId, cardId: card.id, from: source.name };
+    nav.go('p-' + card.projectId);
+  }
   function renderCard(card) {
     let node = nodes.get(card.id);
     if (!node) {
@@ -213,7 +222,7 @@ export function mountCanvas(root, source) {
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true,
-      onProject: () => { focusOnOpen = { projectId: card.projectId, cardId: card.id }; nav.go('p-' + card.projectId); } });
+      onProject: () => openProjectOf(card) });
     placeCard(card.id);
     sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
     return node;
@@ -302,7 +311,8 @@ export function mountCanvas(root, source) {
     // on anyone's task. Not offered where the mark is already showing.
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra });
+    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra,
+      project: byAssignee ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
       const before = cards.get(id), next = { ...before, unseen: true };

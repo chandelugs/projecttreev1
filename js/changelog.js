@@ -7,6 +7,8 @@
 export const SERVER_API = 4;
 
 export const CHANGELOG = [
+  { version: 32, date: '2026-12-03', items: [['Added', 'A way back to the person’s tasks after jumping from a task to its project.'], ['Added', 'The project name, as a link, in the edit dialog on a person’s canvas.']],
+    use: 'After opening a project from a task, press “← My tasks” to return to where you were.' },
   { version: 31, date: '2026-12-03', items: [['Added', 'On a person’s canvas, a task’s project name is now a link to that project.']],
     use: 'Press the project name on a task to jump to its project; the task is selected and centred.' },
   { version: 30, date: '2026-12-03', items: [['Added', '“Due today” label with a tinted card.'], ['Added', '“Due soon” label for deadlines within two working days (weekends not counted).'], ['Changed', 'Overdue cards now use the same solid label and tint.']],
