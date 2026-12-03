@@ -4,6 +4,12 @@
 // behind the cards. When a card gains a new look, add an entry here in the same change.
 import { todayISO, addDays } from './schema.js';
 
+// A date that is always "due soon": the next weekday after today.
+function nextWorkingDay() {
+  let d = addDays(todayISO(), 1);
+  while ([0, 6].includes(new Date(d + 'T00:00:00').getDay())) d = addDays(d, 1);
+  return d;
+}
 const base = { title: 'Example card', status: 'todo', assignee: '', due: '', priority: '', notes: '', links: '', requirements: [] };
 const task = extra => ({ ...base, type: 'task', ...extra });
 const requirement = extra => ({ ...base, type: 'requirement', ...extra });
@@ -24,8 +30,12 @@ export const LEGEND = [
     { term: 'Flagged', caption: 'Needs attention or is blocked.', covers: ['status:flagged'], card: task({ title: 'Tannery delayed', status: 'flagged' }) },
   ] },
   { group: 'Markers on a card', entries: [
-    { term: 'Overdue', caption: 'The due date has passed and the card is not Done.', covers: ['mark:overdue'],
+    { term: 'Overdue', caption: 'The due date has passed and the card is not Done. Solid label, tinted card.', covers: ['mark:overdue'],
       card: task({ title: 'Send drawings to vendor', assignee: 'Reynard', due: addDays(todayISO(), -3) }) },
+    { term: 'Due today', caption: 'Solid label, tinted card.', covers: ['mark:due-today'],
+      card: task({ title: 'Reply to tannery quote', assignee: 'Alexis', due: todayISO() }) },
+    { term: 'Due soon', caption: 'Due within two working days. Weekends are not counted, so a Monday deadline shows from the Thursday before. Outlined label.', covers: ['mark:due-soon'],
+      card: task({ title: 'Check clasp samples', assignee: 'Ronan', due: nextWorkingDay() }) },
     { term: 'High priority', caption: 'Shown in bold. Low and Medium are shown in plain text.', covers: ['mark:high-priority'],
       card: task({ title: 'Confirm clasp tolerance', assignee: 'Reynard', priority: 'high' }) },
     { term: 'Not yet seen', caption: 'Given to someone who has not opened it yet. Only that person can clear it, by opening or changing the task. They see “New for you”.', covers: ['mark:not-yet-seen', 'mark:assigned-date'],

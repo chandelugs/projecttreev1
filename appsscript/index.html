@@ -9,7 +9,7 @@
    the canvas screen is a slim top bar over an endless surface of cards. */
 :root {
   --bg: #f2f4f7; --surface: #ffffff; --canvas: #e8ebf0; --ink: #18212f; --muted: #5b6676;
-  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
+  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --urgent-bg: #fdecea; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
   --st-todo: #7a8494; --st-doing: #2f6fde; --st-done: #2a8c5c; --st-flagged: #d64a3a;
   --shadow: 0 1px 2px rgba(24,33,47,.08), 0 6px 18px rgba(24,33,47,.08);
   --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
@@ -22,7 +22,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
     --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
     color-scheme: dark;
@@ -30,7 +30,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
   --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -147,6 +147,9 @@ button, input, select { font: inherit; color: inherit; }
 .changes-project h2 { font: 500 18px/1.2 var(--font-display); margin: 0; }
 .changes-section ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 .changes-section .group-title { margin: 0; }
+.due-chip { display: inline-block; padding: 1px 7px; border-radius: 4px; border: 1.5px solid var(--danger); color: var(--danger); font-weight: 700; font-size: 12px; }
+.due-chip.due-solid { background: var(--danger); color: var(--surface); }
+.card[data-due="today"] .card-body, .card[data-due="overdue"] .card-body { background: var(--urgent-bg); }
 .card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; border-top: 1px solid var(--line); padding-top: 7px; }
 .card-link { font-size: 13px; font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
 .card-link:hover { text-decoration-thickness: 2px; }
@@ -416,6 +419,20 @@ function weekOf(iso) {
 }
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
+function dueState(card, today = todayISO()) {
+  if (!card.due || card.status === 'done') return '';
+  if (card.due < today) return 'overdue';
+  if (card.due === today) return 'today';
+  let working = 0;
+  for (let d = addDays(today, 1); d <= card.due && working <= 2; d = addDays(d, 1)) {
+    const weekday = fromISO(d).getDay();
+    if (weekday !== 0 && weekday !== 6) working++;
+  }
+  return working <= 2 ? 'soon' : '';
+}
+function dueDayName(iso, today = todayISO()) {
+  return iso === addDays(today, 1) ? 'tomorrow' : fromISO(iso).toLocaleDateString('en-GB', { weekday: 'long' });
+}
 const DEADLINE_BUCKETS = [
   { id: 'overdue', label: 'Overdue' }, { id: 'thisweek', label: 'Due this week' }, { id: 'nextweek', label: 'Due next week' },
   { id: 'later', label: 'Later' }, { id: 'none', label: 'No deadline' }, { id: 'done', label: 'Done' },
@@ -469,13 +486,15 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, todayISO, isOverdue, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __changelog = (() => {
 
 const SERVER_API = 4;
 
 const CHANGELOG = [
+  { version: 30, date: '2026-12-03', items: [['Added', '“Due today” label with a tinted card.'], ['Added', '“Due soon” label for deadlines within two working days (weekends not counted).'], ['Changed', 'Overdue cards now use the same solid label and tint.']],
+    use: 'Tinted cards need action today or are late; an outlined label means the deadline is close.' },
   { version: 29, date: '2026-12-03', items: [['Added', 'Changelog and version number at the bottom of the page.']],
     use: 'Check the version to confirm you are on the latest page; open the changelog to see what changed.' },
   { version: 28, date: '2026-12-03', items: [['Added', 'Legend panel showing every card type, status and marker.']],
@@ -817,7 +836,7 @@ function cardEditor(card, isNew, ctx = {}) {
 return { reducedMotion, el, toast, loaderAfter, run, openDialog, confirmDialog, textDialog, projectEditor, cardEditor };
 })();
 const __card = (() => {
-const { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } = __schema;
+const { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, dueState, dueDayName, isDocumentation, parseLinks, flag } = __schema;
 const { el } = __ui;
 const mark = (name, node) => { node.dataset.mark = name; return node; };
 
@@ -827,7 +846,14 @@ function drawCard(node, card, opts = {}) {
   node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
   const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
   if (card.assignee) meta.append(el('b', { text: card.assignee }));
-  if (card.due) meta.append(isOverdue(card) ? mark('overdue', el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) })) : el('span', { text: 'Due ' + formatDate(card.due) }));
+  const due = dueState(card);
+  node.dataset.due = due;
+  if (card.due) {
+    if (due === 'overdue') meta.append(mark('overdue', el('span', { class: 'due-chip due-solid', text: 'Overdue · ' + formatDate(card.due) })));
+    else if (due === 'today') meta.append(mark('due-today', el('span', { class: 'due-chip due-solid', text: 'Due today' })));
+    else if (due === 'soon') meta.append(mark('due-soon', el('span', { class: 'due-chip', text: 'Due ' + dueDayName(card.due) + ' · ' + formatDate(card.due) })));
+    else meta.append(el('span', { text: 'Due ' + formatDate(card.due) }));
+  }
   if (card.priority) {
     const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
     meta.append(card.priority === 'high' ? mark('high-priority', p) : p);
@@ -853,6 +879,11 @@ return { drawCard };
 })();
 const __legendinfo = (() => {
 const { todayISO, addDays } = __schema;
+function nextWorkingDay() {
+  let d = addDays(todayISO(), 1);
+  while ([0, 6].includes(new Date(d + 'T00:00:00').getDay())) d = addDays(d, 1);
+  return d;
+}
 const base = { title: 'Example card', status: 'todo', assignee: '', due: '', priority: '', notes: '', links: '', requirements: [] };
 const task = extra => ({ ...base, type: 'task', ...extra });
 const requirement = extra => ({ ...base, type: 'requirement', ...extra });
@@ -873,8 +904,12 @@ const LEGEND = [
     { term: 'Flagged', caption: 'Needs attention or is blocked.', covers: ['status:flagged'], card: task({ title: 'Tannery delayed', status: 'flagged' }) },
   ] },
   { group: 'Markers on a card', entries: [
-    { term: 'Overdue', caption: 'The due date has passed and the card is not Done.', covers: ['mark:overdue'],
+    { term: 'Overdue', caption: 'The due date has passed and the card is not Done. Solid label, tinted card.', covers: ['mark:overdue'],
       card: task({ title: 'Send drawings to vendor', assignee: 'Reynard', due: addDays(todayISO(), -3) }) },
+    { term: 'Due today', caption: 'Solid label, tinted card.', covers: ['mark:due-today'],
+      card: task({ title: 'Reply to tannery quote', assignee: 'Alexis', due: todayISO() }) },
+    { term: 'Due soon', caption: 'Due within two working days. Weekends are not counted, so a Monday deadline shows from the Thursday before. Outlined label.', covers: ['mark:due-soon'],
+      card: task({ title: 'Check clasp samples', assignee: 'Ronan', due: nextWorkingDay() }) },
     { term: 'High priority', caption: 'Shown in bold. Low and Medium are shown in plain text.', covers: ['mark:high-priority'],
       card: task({ title: 'Confirm clasp tolerance', assignee: 'Reynard', priority: 'high' }) },
     { term: 'Not yet seen', caption: 'Given to someone who has not opened it yet. Only that person can clear it, by opening or changing the task. They see “New for you”.', covers: ['mark:not-yet-seen', 'mark:assigned-date'],
@@ -1383,7 +1418,7 @@ return { todoText };
 })();
 const __canvas = (() => {
 const { store } = __store;
-const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } = __schema;
+const { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { drawCard } = __card;
@@ -1997,12 +2032,19 @@ function mountCanvas(root, source) {
   }
   const poll = store.remote ? setInterval(() => refresh(false), REFRESH_MS) : 0;
   const ticker = store.remote ? setInterval(showSync, 5000) : 0;
+  let drawnOn = todayISO();
+  const dayWatch = setInterval(() => {
+    if (todayISO() === drawnOn || gesture) return;
+    drawnOn = todayISO();
+    for (const card of cards.values()) renderCard(card);
+    positionLinks();
+  }, 60000);
   const onVisible = () => { if (!document.hidden && store.remote) refresh(false); };
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
 
   return () => {
-    alive = false; stopAnim(); clearInterval(poll); clearInterval(ticker);
+    alive = false; stopAnim(); clearInterval(poll); clearInterval(ticker); clearInterval(dayWatch);
     document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible);
     document.removeEventListener('keydown', onKey);
     clearTimeout(saveTimer);

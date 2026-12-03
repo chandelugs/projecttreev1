@@ -7,6 +7,8 @@
 export const SERVER_API = 4;
 
 export const CHANGELOG = [
+  { version: 30, date: '2026-12-03', items: [['Added', '“Due today” label with a tinted card.'], ['Added', '“Due soon” label for deadlines within two working days (weekends not counted).'], ['Changed', 'Overdue cards now use the same solid label and tint.']],
+    use: 'Tinted cards need action today or are late; an outlined label means the deadline is close.' },
   { version: 29, date: '2026-12-03', items: [['Added', 'Changelog and version number at the bottom of the page.']],
     use: 'Check the version to confirm you are on the latest page; open the changelog to see what changed.' },
   { version: 28, date: '2026-12-03', items: [['Added', 'Legend panel showing every card type, status and marker.']],

@@ -2,7 +2,7 @@
 // shows cards exactly as they really look.
 // Every visual marker a card can carry goes through the mark helper below. The build reads those
 // names and refuses to finish unless the legend (js/legendinfo.js) explains each one.
-import { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } from './schema.js';
+import { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, dueState, dueDayName, isDocumentation, parseLinks, flag } from './schema.js';
 import { el } from './ui.js';
 
 const mark = (name, node) => { node.dataset.mark = name; return node; };
@@ -15,7 +15,16 @@ export function drawCard(node, card, opts = {}) {
   node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
   const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
   if (card.assignee) meta.append(el('b', { text: card.assignee }));
-  if (card.due) meta.append(isOverdue(card) ? mark('overdue', el('span', { class: 'overdue', text: 'Overdue · ' + formatDate(card.due) })) : el('span', { text: 'Due ' + formatDate(card.due) }));
+  // Deadline urgency, strongest first: overdue and due today get a solid label and a tinted
+  // card; due within two working days gets an outlined label; anything later is plain text.
+  const due = dueState(card);
+  node.dataset.due = due;
+  if (card.due) {
+    if (due === 'overdue') meta.append(mark('overdue', el('span', { class: 'due-chip due-solid', text: 'Overdue · ' + formatDate(card.due) })));
+    else if (due === 'today') meta.append(mark('due-today', el('span', { class: 'due-chip due-solid', text: 'Due today' })));
+    else if (due === 'soon') meta.append(mark('due-soon', el('span', { class: 'due-chip', text: 'Due ' + dueDayName(card.due) + ' · ' + formatDate(card.due) })));
+    else meta.append(el('span', { text: 'Due ' + formatDate(card.due) }));
+  }
   if (card.priority) {
     const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
     meta.append(card.priority === 'high' ? mark('high-priority', p) : p);

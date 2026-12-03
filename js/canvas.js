@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag } from './schema.js';
+import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
@@ -654,13 +654,21 @@ export function mountCanvas(root, source) {
   }
   const poll = store.remote ? setInterval(() => refresh(false), REFRESH_MS) : 0;
   const ticker = store.remote ? setInterval(showSync, 5000) : 0;
+  // Deadline labels depend on today's date, so redraw the cards when the day changes.
+  let drawnOn = todayISO();
+  const dayWatch = setInterval(() => {
+    if (todayISO() === drawnOn || gesture) return;
+    drawnOn = todayISO();
+    for (const card of cards.values()) renderCard(card);
+    positionLinks();
+  }, 60000);
   // Coming back to the tab is when stale data is most likely, so refresh at once.
   const onVisible = () => { if (!document.hidden && store.remote) refresh(false); };
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
 
   return () => {
-    alive = false; stopAnim(); clearInterval(poll); clearInterval(ticker);
+    alive = false; stopAnim(); clearInterval(poll); clearInterval(ticker); clearInterval(dayWatch);
     document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible);
     document.removeEventListener('keydown', onKey);
     clearTimeout(saveTimer);

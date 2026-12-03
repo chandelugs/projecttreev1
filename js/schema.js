@@ -63,6 +63,24 @@ export function weekOf(iso) {
 }
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
+// How pressing a card's deadline is: 'overdue', 'today', 'soon' or ''. "Soon" means the deadline
+// is at most two working days away, where Saturdays and Sundays are not counted: a card due on
+// Monday is "soon" from the Thursday before. Done cards and cards with no date are never urgent.
+export function dueState(card, today = todayISO()) {
+  if (!card.due || card.status === 'done') return '';
+  if (card.due < today) return 'overdue';
+  if (card.due === today) return 'today';
+  let working = 0;
+  for (let d = addDays(today, 1); d <= card.due && working <= 2; d = addDays(d, 1)) {
+    const weekday = fromISO(d).getDay();
+    if (weekday !== 0 && weekday !== 6) working++;
+  }
+  return working <= 2 ? 'soon' : '';
+}
+// "tomorrow" or the weekday name, for a deadline a few days off.
+export function dueDayName(iso, today = todayISO()) {
+  return iso === addDays(today, 1) ? 'tomorrow' : fromISO(iso).toLocaleDateString('en-GB', { weekday: 'long' });
+}
 // Deadline columns for "group by deadline". Weeks run Monday to Sunday.
 export const DEADLINE_BUCKETS = [
   { id: 'overdue', label: 'Overdue' }, { id: 'thisweek', label: 'Due this week' }, { id: 'nextweek', label: 'Due next week' },
