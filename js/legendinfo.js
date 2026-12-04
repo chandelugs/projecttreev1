@@ -61,6 +61,7 @@ export const LEGEND = [
   ] },
   { group: 'On the Project Tree page', entries: [
     { term: 'Critical', caption: 'Marked by an admin and listed first.', covers: ['sample:critical'], sample: 'critical' },
+    { term: 'Private', caption: 'Visible only to the admin who made it private. Nobody else sees the project, its cards, or its changes.', covers: ['sample:private'], sample: 'private' },
     { term: 'Red outline', caption: 'The project has no tasks, or every task is Done.', covers: ['sample:idle'], sample: 'idle' },
   ] },
 ];

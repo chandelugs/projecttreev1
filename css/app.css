@@ -287,6 +287,9 @@ select.btn { padding-right: 8px; }
 .critical-badge { display: inline-block; vertical-align: middle; margin-right: 8px; padding: 2px 8px; border-radius: 4px; background: var(--danger); color: var(--surface); font: 600 11px/1.5 var(--font-body); letter-spacing: .06em; text-transform: uppercase; }
 .critical-toggle { color: var(--muted); }
 .critical-toggle[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+.private-badge { display: inline-block; vertical-align: middle; margin-right: 8px; padding: 1px 7px; border-radius: 4px; border: 1.5px solid var(--ink); color: var(--ink); font: 600 11px/1.5 var(--font-body); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.check-inline { display: flex; align-items: center; gap: 6px; flex-basis: 100%; font-size: 13px; color: var(--muted); cursor: pointer; }
+.check-inline input { width: 16px; height: 16px; }
 .project-id { font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-desc { color: var(--muted); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .project-actions { display: flex; align-items: center; gap: 8px; flex: none; }

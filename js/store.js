@@ -47,7 +47,7 @@ const remoteStore = {
   peekProjects() { return cache.projects; },
   peek(key) { return cache.loads[key] ? JSON.parse(JSON.stringify(cache.loads[key])) : null; },
   newId,
-  async createProject(name) { return call('createProject', name); },
+  async createProject(name, isPrivate) { return call('createProject', name, !!isPrivate); },
   async updateProject(id, patch) {
     const done = await call('updateProject', id, patch);
     // Keep the last known copies in step, so other screens show the change at once.
@@ -120,7 +120,7 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 5, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 7, unseen: {},
   async weekChanges() { return []; },
   async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
@@ -150,8 +150,8 @@ const localStore = {
     Object.assign(p, patch); persist();
     return { ...p };
   },
-  async createProject(name) {
-    const p = { id: uid(), name, createdAt: Date.now() };
+  async createProject(name, isPrivate) {
+    const p = { id: uid(), name, private: !!isPrivate, createdAt: Date.now() };
     db.projects.push(p);
     db.cards[p.id] = [{ id: uid(), type: 'requirement', kind: 'documentation', title: 'Documentation', status: 'todo', assignee: '', due: '', priority: '', requirements: [], notes: '', links: '', completedAt: '' }];
     persist();

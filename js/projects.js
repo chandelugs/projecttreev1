@@ -22,7 +22,10 @@ export function mountProjects(root) {
   let alive = true;
   const admin = store.me.admin;
   const input = el('input', { class: 'text-input', id: 'new-project-name', type: 'text', placeholder: 'Name a new project', 'aria-label': 'New project name', autocomplete: 'off' });
-  const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }));
+  // Private: only offered when the server can enforce it.
+  const privateBox = el('input', { type: 'checkbox', id: 'new-project-private' });
+  const privateOpt = store.api >= 7 ? el('label', { class: 'check-inline', for: 'new-project-private' }, privateBox, 'Private: only I can see it') : null;
+  const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }), privateOpt);
   // Filters the lists by project title as you type.
   const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title or ID', 'aria-label': 'Search projects by title or ID', autocomplete: 'off' });
   search.value = query;
@@ -84,7 +87,8 @@ export function mountProjects(root) {
     // (openTasks is missing only if the server is on an older version; then fall back to "no tasks".)
     const idle = s.openTasks === undefined ? !(s.task > 0) : s.openTasks === 0;
     const open = el('button', { class: 'project-open' + (!p.archived && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
-      el('span', { class: 'project-name' }, flag(p.critical) && !p.archived ? el('span', { class: 'critical-badge', text: 'Critical' }) : null, p.name),
+      el('span', { class: 'project-name' }, flag(p.critical) && !p.archived ? el('span', { class: 'critical-badge', text: 'Critical' }) : null,
+        p.private ? el('span', { class: 'private-badge', text: 'Private' }) : null, p.name),
       [p.notionId, p.category, p.owner].some(Boolean) ? el('span', { class: 'project-id', text: [p.notionId, p.category, p.owner].filter(Boolean).join(' · ') }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
       el('span', { class: 'project-meta', text: meta }), health);
@@ -158,7 +162,7 @@ export function mountProjects(root) {
     else if (alive) render(before);
   }
   async function edit(p) {
-    const result = await projectEditor(p);
+    const result = await projectEditor(p, store.api);
     if (!result) return;
     if (result.action === 'archive') change(p, { archived: true }, 'Project archived');
     else change(p, result.project, 'Project saved');
@@ -175,8 +179,10 @@ export function mountProjects(root) {
     const name = input.value.trim();
     if (!name) { input.focus(); return; }
     input.value = '';
-    if (!await run(store.createProject(name))) return;
-    toast('Project created');
+    const isPrivate = privateBox.checked;
+    privateBox.checked = false;
+    if (!await run(store.createProject(name, isPrivate))) return;
+    toast(isPrivate ? 'Private project created' : 'Project created');
     refresh();
   });
 

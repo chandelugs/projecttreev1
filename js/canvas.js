@@ -96,6 +96,7 @@ export function mountCanvas(root, source) {
     clearMarks(unseenCards()); toast('Marked as seen');
   });
   unseenBtn.hidden = seenAllBtn.hidden = true;
+  const privateChip = el('span', { class: 'private-badge', text: 'Private', title: 'Only you can see this project', hidden: true });
   const undoBtn = btn('Undo', () => commands.undo(), '', 'Undo the last change to the arrangement (Ctrl+Z)');
   // Hide completed (a person's canvas only). If the cards are in a Group by or Sort arrangement,
   // that arrangement is redone without the hidden cards, so no gaps are left behind.
@@ -119,7 +120,7 @@ export function mountCanvas(root, source) {
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
-      title,
+      title, privateChip,
       store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
@@ -148,13 +149,13 @@ export function mountCanvas(root, source) {
     const all = store.peekProjects() || await run(store.listProjects());
     const p = all && all.find(x => x.id === source.id);
     if (!p || !alive) return;
-    const result = await projectEditor(p);
+    const result = await projectEditor(p, store.api);
     if (!result || !alive) return;
     if (result.action === 'archive') {
       if (await run(store.updateProject(p.id, { archived: true }))) { toast('Project archived'); nav.go('projects'); }
       return;
     }
-    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; toast('Project saved'); }
+    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; if ('private' in result.project) privateChip.hidden = !result.project.private; toast('Project saved'); }
   }
 
   /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
@@ -723,6 +724,7 @@ export function mountCanvas(root, source) {
   })();
   function show(data) {
     title.textContent = data.project.name;
+    privateChip.hidden = !data.project.private;
     view = data.view;
     view.widths = view.widths || {};
     projects = data.projects || [];

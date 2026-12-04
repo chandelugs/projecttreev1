@@ -103,21 +103,23 @@ export function textDialog({ title, text }) {
 
 // Project details form built from PROJECT_FIELDS.
 // Resolves {action:'save', project} | {action:'archive'} | null.
-export function projectEditor(project) {
+// api is the server level; fields that need a newer server than that are left out.
+export function projectEditor(project, api = 0) {
   return new Promise(resolve => {
     const inputs = {};
     const grid = el('div', { class: 'modal-grid' });
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
-    for (const f of PROJECT_FIELDS) {
+    const fields = PROJECT_FIELDS.filter(f => !f.needsApi || api >= f.needsApi);
+    for (const f of fields) {
       const id = 'project-field-' + f.id;
       let input;
       if (f.kind === 'select') {
         input = el('select', { id });
         if (f.optional) input.append(el('option', { value: '', text: f.optional }));
         for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
-        if (project[f.id] && !f.options.some(o => o.id === project[f.id])) input.append(el('option', { value: project[f.id], text: project[f.id] }));
+        if (!f.boolean && project[f.id] && !f.options.some(o => o.id === project[f.id])) input.append(el('option', { value: project[f.id], text: project[f.id] }));
       } else input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
-      input.value = project[f.id] || '';
+      input.value = f.boolean ? (project[f.id] === true ? 'yes' : '') : project[f.id] || '';
       inputs[f.id] = input;
       grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), input));
     }
@@ -131,15 +133,15 @@ export function projectEditor(project) {
     modal.addEventListener('submit', e => {
       e.preventDefault();
       const next = {};
-      for (const f of PROJECT_FIELDS) next[f.id] = inputs[f.id].value.trim();
-      const missing = PROJECT_FIELDS.find(f => f.required && !next[f.id]);
+      for (const f of fields) next[f.id] = f.boolean ? inputs[f.id].value === 'yes' : inputs[f.id].value.trim();
+      const missing = fields.find(f => f.required && !next[f.id]);
       if (missing) { error.textContent = missing.label + ' cannot be empty.'; error.hidden = false; inputs[missing.id].focus(); return; }
       done({ action: 'save', project: next });
     });
     archive.addEventListener('click', () => done({ action: 'archive' }));
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));
-    inputs[PROJECT_FIELDS[0].id].focus();
+    inputs[fields[0].id].focus();
   });
 }
 

@@ -14,6 +14,7 @@ function sample(kind) {
     svg.append(line);
     return svg;
   }
+  if (kind === 'private') return el('span', { class: 'private-badge', text: 'Private' });
   if (kind === 'critical') return el('span', { class: 'critical-badge', text: 'Critical' });
   if (kind === 'idle') return el('div', { class: 'project-open no-tasks legend-row' }, el('span', { class: 'project-name', text: 'Project name' }), el('span', { class: 'project-meta', text: '2 requirements · 0 tasks' }));
   return null;

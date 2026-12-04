@@ -28,6 +28,9 @@ export const PROJECT_FIELDS = [
   // Matches the "Project ID" of the same project in Notion, so the two records can be paired up later.
   { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text', wide: true },
   { id: 'description', label: 'Description', kind: 'textarea', wide: true },
+  // A private project is visible only to the admin who made it private. Stored as true/false.
+  // It needs the server at api 7, which is what enforces it; without that the option is not offered.
+  { id: 'private', label: 'Visible to', kind: 'select', options: [{ id: 'yes', label: 'Only me' }], optional: 'Everyone on the team', boolean: true, needsApi: 7, wide: true },
 ];
 // How the Project Tree page can be grouped. Each entry names a project detail that is a single choice.
 export const PROJECT_GROUPINGS = ['category', 'owner'];

@@ -4,9 +4,11 @@
 // "api" is set when the entry also needs the server (Code.gs) at that level to be deployed.
 
 // The server level the newest features need. Keep in step with boot() in appsscript/Code.gs.
-export const SERVER_API = 6;
+export const SERVER_API = 7;
 
 export const CHANGELOG = [
+  { version: 37, date: '2026-12-04', api: 7, items: [['Added', 'Private projects: visible only to the admin who makes them private.']],
+    use: 'Tick “Private” when creating a project, or set “Visible to: Only me” in Edit. Nobody else sees it, its tasks, or its changes.' },
   { version: 36, date: '2026-12-04', api: 6, items: [['Added', 'A task can be linked to a bigger task, making it a part of it.'], ['Added', 'Bigger tasks show how many parts are open; parts show what they belong to.'], ['Changed', 'Tidy sets parts in under their task.'], ['Changed', '“Linked requirements” in the edit dialog is now “Linked to”.']],
     use: 'Break a big task down: select it, press Add task, and the new task is pre-linked as a part. Marking a task Done with parts open asks first.' },
   { version: 35, date: '2026-12-03', api: 5, items: [['Added', 'History on each person’s canvas: what they changed, and what others changed on their tasks.'], ['Changed', 'A task that is hidden when marked Done now says where to find it.'], ['Changed', 'The Log tab warns before it is edited by hand.']],
