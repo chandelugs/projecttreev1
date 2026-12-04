@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
-import { el, toast, cardEditor, projectEditor, textDialog, reducedMotion, loaderAfter, run } from './ui.js';
+import { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
 import { toggleLegend, legendOpen, closeLegend } from './legend.js';
@@ -9,6 +9,8 @@ import { openHistory } from './history.js';
 import { nav } from './nav.js';
 
 const MIN_W = 180, MAX_W = 640;
+// How far a part is set in under the task it belongs to when tidied.
+const PART_INDENT = 32;
 // How often an open canvas fetches other people's changes.
 const REFRESH_MS = 30000;
 const MIN_K = 0.15, MAX_K = 2.5, COL_GAP = 60, ROW_GAP = 20, COL_W = 270, LABEL_H = 52;
@@ -245,7 +247,7 @@ export function mountCanvas(root, source) {
       world.append(node);
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
-    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true,
+    drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true, ...partInfo(card),
       onProject: () => openProjectOf(card) });
     placeCard(card.id);
     node.hidden = !isShown(card);
@@ -283,6 +285,41 @@ export function mountCanvas(root, source) {
     }
   }
   const requirements = () => [...cards.values()].filter(c => c.type === 'requirement');
+  /* ---------- parts: a task linked to a bigger task is a part of it ---------- */
+  const isTask = id => cards.has(id) && cards.get(id).type === 'task';
+  const partsOfTask = id => [...cards.values()].filter(c => c.type === 'task' && (c.requirements || []).includes(id));
+  // Everything beneath a task: its parts, their parts, and so on.
+  function descendants(id) {
+    const seen = new Set(), queue = [id];
+    while (queue.length) for (const p of partsOfTask(queue.shift())) if (!seen.has(p.id)) { seen.add(p.id); queue.push(p.id); }
+    return seen;
+  }
+  // What the given task may link to: any requirement, and any task except itself and its own
+  // parts (so links can never form a loop).
+  function linkTargets(card) {
+    const below = card && card.id ? descendants(card.id) : new Set();
+    return [...requirements().map(r => ({ id: r.id, title: r.title, group: 'Requirements' })),
+      ...[...cards.values()].filter(c => c.type === 'task' && (!card || c.id !== card.id) && !below.has(c.id)).map(t => ({ id: t.id, title: t.title, group: 'Bigger tasks (this becomes a part of them)' }))];
+  }
+  // What a card shows about parts. On a person's canvas the other cards are not loaded, so the
+  // server supplies these with each task.
+  function partInfo(card) {
+    if (card.type !== 'task') return { partOf: [], parts: null };
+    if (byAssignee) return { partOf: card.partOf || [], parts: card.parts || null };
+    const parts = partsOfTask(card.id);
+    return { partOf: (card.requirements || []).filter(isTask).map(id => cards.get(id).title),
+      parts: parts.length ? { open: parts.filter(p => p.status !== 'done').length, total: parts.length } : null };
+  }
+  // A change to one card can alter what another shows ("2 of 5 parts open", "Part of: …").
+  // Redraw only the cards whose part information actually changed.
+  const partSigs = new Map();
+  function syncParts() {
+    for (const card of cards.values()) {
+      const sig = JSON.stringify(partInfo(card));
+      if (partSigs.get(card.id) !== sig) { const first = !partSigs.has(card.id); partSigs.set(card.id, sig); if (!first || sig !== '{"partOf":[],"parts":null}') renderCard(card); }
+    }
+    for (const id of [...partSigs.keys()]) if (!cards.has(id)) partSigs.delete(id);
+  }
   function freeSpot() {
     const r = viewport.getBoundingClientRect();
     const n = nodes.size % 8;
@@ -308,7 +345,7 @@ export function mountCanvas(root, source) {
       if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
     }
     for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
-    syncLinks(); refreshSelection(); showUnseen(); if (byAssignee) showHide();
+    syncParts(); syncLinks(); refreshSelection(); showUnseen(); if (byAssignee) showHide();
     empty.hidden = nodes.size > 0;
   }
   // "3 not yet seen" on a person's canvas. Only that person can clear the marks; opening or
@@ -339,7 +376,7 @@ export function mountCanvas(root, source) {
     // on anyone's task. Not offered where the mark is already showing.
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
-    const result = await cardEditor(card, false, { requirements: requirements(), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra,
+    const result = await cardEditor(card, false, { requirements: linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra,
       project: byAssignee ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
@@ -352,10 +389,22 @@ export function mountCanvas(root, source) {
       if (!await run(store.deleteCard(card.projectId, id)) || !alive) return;
       removeCard(id);
       for (const c of cards.values()) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
-      syncLinks(); refreshSelection();
+      syncParts(); syncLinks(); refreshSelection();
       empty.hidden = nodes.size > 0;
       toast('Card deleted');
       return;
+    }
+    // Marking a task Done while some of its parts are still open: warn and name them. The parts
+    // stay on the canvas either way; declining keeps every other edit and leaves the status alone.
+    if (result.changed.status === 'done') {
+      const open = byAssignee ? [] : partsOfTask(id).filter(p => p.status !== 'done').map(p => p.title);
+      const count = byAssignee ? (card.parts ? card.parts.open : 0) : open.length;
+      if (count) {
+        const ok = await confirmDialog({ title: 'Mark as Done with parts still open?',
+          body: (open.length ? 'Still open: ' + open.join(', ') + '. ' : `${count} of its parts ${count === 1 ? 'is' : 'are'} still open. `) + 'They will stay on the canvas as they are.', confirmLabel: 'Mark as Done' });
+        if (!alive) return;
+        if (!ok) { delete result.changed.status; result.card.status = result.base.status; }
+      }
     }
     const saved = { ...result.card, projectId: card.projectId };
     if (card.kind) saved.kind = card.kind;
@@ -365,18 +414,18 @@ export function mountCanvas(root, source) {
     const changedKeys = Object.keys(result.changed);
     const payload = store.api >= 2 ? { id, type: card.type, ...result.changed } : saved;
     if (!changedKeys.length) {
-      if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncLinks(); }
+      if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncParts(); syncLinks(); }
       return;
     }
     const pos = view.positions[id];
-    const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncLinks(); empty.hidden = true; };
+    const undo = () => { view.positions[id] = view.positions[id] || pos; cards.set(id, card); renderCard(card); syncParts(); syncLinks(); empty.hidden = true; };
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
       commit(store.saveCard(card.projectId, payload), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
       return;
     }
     cards.set(id, saved);
-    renderCard(saved); syncLinks(); if (byAssignee) showHide();
+    renderCard(saved); syncParts(); syncLinks(); if (byAssignee) showHide();
     // If saving just hid the card (marked Done while completed tasks are hidden), say where it went.
     const vanished = !isShown(saved) && isShown(card);
     commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : 'Card saved', undo);
@@ -415,13 +464,13 @@ export function mountCanvas(root, source) {
   const byX = (a, b) => view.positions[a.id].x - view.positions[b.id].x;
   const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.title.localeCompare(b.title);
   // columns: [{ label, cards }] -> a position for every card, plus a heading per column.
-  function stack(columns, withLabels) {
+  function stack(columns, withLabels, indent = {}) {
     const targets = {}, labels = []; let x = 0;
     for (const column of columns) {
       if (!column.cards.length) continue;
       let y = 0;
-      for (const c of column.cards) { targets[c.id] = { x, y }; y += sizes.get(c.id).h + ROW_GAP; }
-      const width = Math.max(COL_W, ...column.cards.map(c => sizes.get(c.id).w));
+      for (const c of column.cards) { targets[c.id] = { x: x + (indent[c.id] || 0), y }; y += sizes.get(c.id).h + ROW_GAP; }
+      const width = Math.max(COL_W, ...column.cards.map(c => sizes.get(c.id).w + (indent[c.id] || 0)));
       if (withLabels) labels.push({ x, y: -14, w: width, text: `${column.label} · ${column.cards.length}` });
       x += width + COL_GAP;
     }
@@ -440,8 +489,9 @@ export function mountCanvas(root, source) {
       const draft = {};
       for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
       draft.type = type;
-      if (type === 'task') draft.requirements = reqs.filter(r => selected.has(r.id)).map(r => r.id);
-      const result = await cardEditor(draft, true, { requirements: reqs });
+      // Whatever is selected is pre-ticked: select a big task, press Add task, and the new one is a part of it.
+      if (type === 'task') draft.requirements = [...cards.values()].filter(c => selected.has(c.id)).map(c => c.id);
+      const result = await cardEditor(draft, true, { requirements: type === 'task' ? linkTargets(null) : reqs });
       if (!result || !alive) return;
       const saved = { ...result.card, id: store.newId(), projectId: source.id };
       cards.set(saved.id, saved);
@@ -449,11 +499,11 @@ export function mountCanvas(root, source) {
       const node = renderCard(saved);
       node.classList.add('entering');
       node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
-      syncLinks();
+      syncParts(); syncLinks();
       empty.hidden = true;
       queueSave();
       commit(store.saveCard(source.id, saved), labelOf(CARD_TYPES, saved.type) + ' added',
-        () => { removeCard(saved.id); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
+        () => { removeCard(saved.id); syncParts(); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
     },
     // One labelled column per value, in the order the options are defined.
     group(key) {
@@ -483,15 +533,24 @@ export function mountCanvas(root, source) {
     // One column per requirement, with its tasks stacked beneath. A task linked to
     // several requirements sits under the first; floaters get a final column of their own.
     tidy() {
-      if (!cards.size) return;
-      const reqs = requirements().sort(byX), placed = new Set();
-      const columns = reqs.map(r => {
-        const tasks = [...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id) && (c.requirements || []).includes(r.id)).sort(byY);
-        tasks.forEach(t => placed.add(t.id));
-        return { cards: [r, ...tasks] };
-      });
-      columns.push({ cards: [...cards.values()].filter(c => c.type === 'task' && !placed.has(c.id)).sort(byY) });
-      applyLayout(stack(columns, false), 'Tidied under requirements');
+      const all = shownCards();
+      if (!all.length) return;
+      const tasks = all.filter(c => c.type === 'task'), placed = new Set(), indent = {};
+      const hasTaskParent = t => (t.requirements || []).some(isTask);
+      // Places the tasks linked to "id", each followed by its own parts one step further in.
+      const walk = (id, depth, out, top) => {
+        for (const t of tasks.filter(t => !placed.has(t.id) && (t.requirements || []).includes(id) && !(top && hasTaskParent(t))).sort(byY)) {
+          placed.add(t.id); indent[t.id] = depth * PART_INDENT; out.push(t);
+          walk(t.id, depth + 1, out, false);
+        }
+      };
+      const columns = requirements().sort(byX).map(r => { const col = [r]; walk(r.id, 0, col, true); return { cards: col }; });
+      // Last column: floaters, each with its parts beneath; then anything still unplaced.
+      const rest = [];
+      for (const t of tasks.filter(t => !placed.has(t.id) && !hasTaskParent(t)).sort(byY)) { placed.add(t.id); rest.push(t); walk(t.id, 1, rest, false); }
+      for (const t of tasks.filter(t => !placed.has(t.id)).sort(byY)) { placed.add(t.id); rest.push(t); }
+      columns.push({ cards: rest });
+      applyLayout(stack(columns, false, indent), 'Tidied under requirements');
     },
     // Steps the arrangement back one change. Cards added since keep their place; cards
     // deleted since are skipped.

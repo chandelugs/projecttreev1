@@ -38,8 +38,9 @@ PROJECT_FIELDS.find(f => f.id === 'owner').options = ASSIGNEES;
 export const FIELDS = [
   { id: 'title', label: 'Title', kind: 'text', required: true, wide: true },
   { id: 'type', label: 'Type', kind: 'select', options: CARD_TYPES, default: 'task', fixed: true },
-  // A task may link to one or more requirements, or to none (a floater).
-  { id: 'requirements', label: 'Linked requirements', kind: 'links', onlyFor: 'task', wide: true },
+  // What a task belongs to: requirements, bigger tasks (which makes it a part of them), or
+  // nothing at all (a floater). The field keeps its original name, "requirements".
+  { id: 'requirements', label: 'Linked to', kind: 'links', onlyFor: 'task', wide: true },
   { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
   { id: 'assignee', label: 'Assignee', kind: 'select', options: ASSIGNEES, optional: 'Unassigned' },
   { id: 'due', label: 'Due date', kind: 'date' },

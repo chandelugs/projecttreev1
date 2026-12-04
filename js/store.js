@@ -59,7 +59,7 @@ const remoteStore = {
   async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
   async saveCard(pid, card) {
-    const { projectName, ...rest } = card;
+    const { projectName, partOf, parts, ...rest } = card;
     touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
@@ -171,11 +171,19 @@ const localStore = {
   // One person's tasks from every project.
   async loadAssignee(name) {
     const cards = [];
-    for (const p of db.projects.filter(x => !x.archived)) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee === name) cards.push({ ...c, projectId: p.id, projectName: p.name });
+    for (const p of db.projects.filter(x => !x.archived)) {
+      const all = db.cards[p.id] || [], task = id => all.find(x => x.id === id && x.type === 'task');
+      for (const c of all) {
+        if (c.type !== 'task' || c.assignee !== name) continue;
+        const mine = all.filter(x => x.type === 'task' && (x.requirements || []).includes(c.id));
+        cards.push({ ...c, projectId: p.id, projectName: p.name, partOf: (c.requirements || []).filter(task).map(id => task(id).title),
+          parts: mine.length ? { open: mine.filter(x => x.status !== 'done').length, total: mine.length } : null });
+      }
+    }
     const projects = db.projects.map(p => ({ id: p.id, name: p.name }));
     return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
   },
-  async saveCard(pid, { projectName, ...card }) {
+  async saveCard(pid, { projectName, partOf, parts, ...card }) {
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];

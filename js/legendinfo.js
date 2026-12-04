@@ -47,9 +47,15 @@ export const LEGEND = [
     { term: 'Project name', caption: 'Each task is labelled with its project. Press the name to open that project with the task selected.', covers: ['sample:project-label'],
       card: task({ title: 'Shortlist six colourways', status: 'doing', projectName: 'CNY Collection' }), opts: { showProject: true } },
   ] },
+  { group: 'Tasks broken into parts', entries: [
+    { term: 'Parts open', caption: 'This task has smaller tasks linked to it, and some are not Done. It reads “All parts done” once they are.', covers: ['mark:parts'],
+      card: task({ title: 'Stitch sample', status: 'doing', assignee: 'Jie Lin' }), opts: { parts: { open: 2, total: 5 } } },
+    { term: 'Part of', caption: 'This task is a part of a bigger task. Link it in its edit dialog under “Linked to”.', covers: ['mark:part-of'],
+      card: task({ title: 'Cut leather blanks', assignee: 'Jie Lin' }), opts: { partOf: ['Stitch sample'] } },
+  ] },
   { group: 'Between cards', entries: [
-    { term: 'Linked', caption: 'A line joins a task to each requirement it serves.', covers: ['sample:linked'], sample: 'linked' },
-    { term: 'Floater', caption: 'A task with no line. It is not linked to any requirement.', covers: ['sample:floater'], sample: 'floater' },
+    { term: 'Linked', caption: 'A line joins a task to each requirement it serves, and each part to the task it belongs to.', covers: ['sample:linked'], sample: 'linked' },
+    { term: 'Floater', caption: 'A task with no line. It is not linked to any requirement or bigger task.', covers: ['sample:floater'], sample: 'floater' },
     { term: 'Selected', caption: 'Click a card, or drag a box with Select area. Drag any selected card to move them all.', covers: ['sample:selected'], sample: 'selected',
       card: task({ title: 'Selected card' }) },
   ] },

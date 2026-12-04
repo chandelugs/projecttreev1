@@ -143,7 +143,8 @@ export function projectEditor(project) {
   });
 }
 
-// Card form built from FIELDS. ctx.requirements lists the requirements a task can link to;
+// Card form built from FIELDS. ctx.requirements lists what a task can link to: requirements and
+// bigger tasks, each { id, title, group };
 // ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
 // ctx.latest, if given, is a promise for the newest saved copy of the card (null if it has
 // been deleted): when it arrives, every field the person has not touched is brought up to date.
@@ -167,8 +168,10 @@ export function cardEditor(card, isNew, ctx = {}) {
       wrap.addEventListener('change', touch);
       if (f.kind === 'links') {
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
-        if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'No requirements in this project yet.' }));
+        if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'Nothing to link to in this project yet.' }));
+        let group = '';
         for (const r of ctx.requirements || []) {
+          if (r.group && r.group !== group) { group = r.group; list.append(el('span', { class: 'link-group', text: group })); }
           const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
           list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
         }

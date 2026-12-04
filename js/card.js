@@ -7,6 +7,8 @@ import { el } from './ui.js';
 
 const mark = (name, node) => { node.dataset.mark = name; return node; };
 
+// opts.partOf lists the titles of the bigger tasks this one is a part of; opts.parts is
+// { open, total } for the tasks that are parts of this one.
 // opts: showProject (label the card with its project instead of its type), onProject (called when
 // that project label is pressed), meName (the signed-in
 // person's assignee name), onEdit (omit for a card that cannot be edited), resizable.
@@ -34,6 +36,11 @@ export function drawCard(node, card, opts = {}) {
   const unseen = card.type === 'task' && flag(card.unseen);
   node.dataset.unseen = unseen ? 'yes' : '';
   const newBadge = unseen ? mark('not-yet-seen', el('div', { class: 'card-new', text: card.assignee === opts.meName ? 'New for you' : 'Not yet seen by ' + card.assignee })) : null;
+  const partOf = opts.partOf && opts.partOf.length ? mark('part-of', el('div', { class: 'card-partof', text: 'Part of: ' + opts.partOf.join(', ') })) : null;
+  if (opts.parts && opts.parts.total) {
+    const p = opts.parts;
+    meta.append(mark('parts', el('span', { class: 'parts-count' + (p.open ? ' parts-open' : ''), text: p.open ? `${p.open} of ${p.total} parts open` : `All ${p.total} parts done` })));
+  }
   const links = parseLinks(card.links);
   const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
     el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
@@ -46,7 +53,7 @@ export function drawCard(node, card, opts = {}) {
     el('div', { class: 'card-top' },
       typeLabel,
       opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
-    newBadge, el('div', { class: 'card-title', text: card.title }), meta,
+    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), meta,
     card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
   node.replaceChildren(body);
   if (opts.resizable) node.append(el('div', { class: 'card-resize', title: 'Drag to resize' }));

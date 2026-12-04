@@ -276,7 +276,7 @@ function boot() {
   cards.forEach(function (c) {
     if (c.type === 'task' && c.assignee && bool_(c.unseen) && active[c.projectId]) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 5 };
+  return { me: me, projects: projects, unseen: unseen, api: 6 };
 }
 
 function createProject(name) {
@@ -419,9 +419,28 @@ function loadAssignee(name) {
   const projects = table_('Projects').rows.filter(function (p) { return !archived_(p); }).map(function (p) { return { id: p.id, name: p.name }; });
   const names = {};
   projects.forEach(function (p) { names[p.id] = p.name; });
-  const cards = table_('Cards').rows
+  // A task linked to a bigger task is a part of it. The person's canvas does not load the other
+  // cards, so each task is sent with what it is part of and how many of its own parts are open.
+  const all = table_('Cards').rows, taskTitle = {}, partsOf = {};
+  all.forEach(function (r) { if (r.type === 'task') taskTitle[r.id] = r.title; });
+  all.forEach(function (r) {
+    if (r.type !== 'task') return;
+    String(r.requirements || '').split(',').filter(String).forEach(function (pid) {
+      if (taskTitle[pid] === undefined) return;
+      const p = partsOf[pid] || (partsOf[pid] = { open: 0, total: 0 });
+      p.total++;
+      if (r.status !== 'done') p.open++;
+    });
+  });
+  const cards = all
     .filter(function (r) { return r.type === 'task' && r.assignee === name && names[r.projectId]; })
-    .map(function (r) { const c = toCard_(r); c.projectName = names[r.projectId]; return c; });
+    .map(function (r) {
+      const c = toCard_(r);
+      c.projectName = names[r.projectId];
+      c.partOf = c.requirements.filter(function (id) { return taskTitle[id] !== undefined; }).map(function (id) { return taskTitle[id]; });
+      c.parts = partsOf[r.id] || null;
+      return c;
+    });
   return { project: { id: '@' + name, name: name }, cards: cards, projects: projects, view: view_(me, '@' + name) };
 }
 
@@ -438,7 +457,7 @@ function saveCard(pid, card) {
     // what is saved and lay the changes over it, so nobody else's edits to other fields are lost.
     const row = {};
     if (existing) Object.keys(existing).forEach(function (k) { if (k !== '_row') row[k] = existing[k]; });
-    Object.keys(card).forEach(function (k) { if (k !== '_row' && k !== 'projectName') row[k] = card[k]; });
+    Object.keys(card).forEach(function (k) { if (['_row', 'projectName', 'partOf', 'parts'].indexOf(k) < 0) row[k] = card[k]; });
     need_(String(row.title || '').trim(), 'Give the card a title.');
     if (!existing) need_(CARD_TYPES.indexOf(card.type) >= 0, 'Unknown card type.');
     row.id = existing ? existing.id : (/^[a-z0-9]{8,16}$/.test(String(card.id || '')) ? card.id : Utilities.getUuid().slice(0, 8));
