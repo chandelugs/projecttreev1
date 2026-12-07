@@ -284,7 +284,7 @@ function boot() {
     if (c.type !== 'task' || !c.assignee || !bool_(c.unseen)) return;
     if (c.projectId ? active[c.projectId] : seesUnfiled_(me, c)) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 8 };
+  return { me: me, projects: projects, unseen: unseen, api: 9 };
 }
 
 function createProject(name, isPrivate) {
@@ -494,8 +494,12 @@ function saveCard(pid, card) {
     const existing = card.id ? t.rows.filter(function (r) { return r.id === card.id && String(r.projectId || '') === pid; })[0] : null;
     if (!existing) need_(me.canCreate, 'You do not have permission to add cards. Ask an admin.');
     if (unfiled && existing) need_(seesUnfiled_(me, existing), 'That task no longer exists.');
-    // Filing: an unfiled task is given its project. From then on it is an ordinary project task.
-    const target = unfiled && existing && card.moveTo ? project_(me, String(card.moveTo)) : null;
+    // Moving: a task can be given a project, moved to another one, or taken out to "no project".
+    // Links only exist inside a project, so its own links are replaced by whatever is chosen in
+    // the new one, and tasks that were parts of it in the old project are unlinked there.
+    const moving = !!existing && card.moveTo !== undefined && card.moveTo !== null && String(card.moveTo) !== pid;
+    const target = !moving ? null : (String(card.moveTo) ? project_(me, String(card.moveTo)) : { id: '', name: 'No project' });
+    if (moving) need_(existing.type === 'task' && existing.kind !== 'documentation', 'Only tasks can be moved to another project.');
     // For an existing card the incoming object may hold only the fields that changed: start from
     // what is saved and lay the changes over it, so nobody else's edits to other fields are lost.
     const row = {};
@@ -513,7 +517,9 @@ function saveCard(pid, card) {
     row.kind = existing ? existing.kind || '' : '';   // only the server creates Documentation cards
     row.links = cleanLinks_(row.links);
     row.projectId = target ? target.id : pid;
-    if (row.type !== 'task' || (unfiled && !target)) row.requirements = '';
+    if (target && card.requirements === undefined) row.requirements = '';
+    if (target && !target.id) need_(TEAM.indexOf(String(row.assignee || '')) >= 0, 'A task with no project needs an assignee.');
+    if (row.type !== 'task' || row.projectId === '') row.requirements = '';
     else if (Object.prototype.toString.call(row.requirements) === '[object Array]') row.requirements = row.requirements.join(',');
     else row.requirements = String(row.requirements || '');
     // Record the day a card first reaches Done; clear it if the card is reopened.
@@ -557,12 +563,22 @@ function saveCard(pid, card) {
         if (from !== to) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: k, from: from, to: to });
       });
     }
-    if (target) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: 'project', from: 'No project', to: target.name });
+    if (target) {
+      entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: 'project', from: project.name, to: target.name });
+      // Parts left behind in the old project lose their link to this task and stay there.
+      if (pid) t.rows.forEach(function (r) {
+        if (r.projectId !== pid || r.id === row.id || !r.requirements) return;
+        const kept = String(r.requirements).split(',').filter(function (x) { return x && x !== row.id; });
+        if (kept.join(',') === r.requirements) return;
+        r.requirements = kept.join(','); write_(t, r);
+        entries.push({ projectId: pid, project: project.name, cardId: r.id, card: r.title, action: 'Card changed', field: 'requirements', from: 'linked to ' + row.title, to: 'unlinked (task moved to ' + target.name + ')' });
+      });
+    }
     if (seenNow) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card seen' });
     log_(me, entries);
     const out = toCard_(row);
     out.updatedAt = cell_(row.updatedAt);
-    out.projectName = target ? target.name : (unfiled ? '' : project.name);
+    out.projectName = target ? (target.id ? target.name : '') : (unfiled ? '' : project.name);
     return out;
   });
 }

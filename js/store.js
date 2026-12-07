@@ -61,7 +61,7 @@ const remoteStore = {
   async saveCard(pid, card) {
     const { projectName, partOf, parts, unfiled, ...rest } = card;
     // A task being filed into a project: drop that project's cached copy so it is fetched fresh.
-    if (rest.moveTo) delete cache.loads[rest.moveTo];
+    if (rest.moveTo !== undefined) { delete cache.loads[rest.moveTo]; delete cache.loads[pid]; }
     touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
@@ -122,7 +122,7 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 8, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 9, unseen: {},
   async weekChanges() { return []; },
   async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
@@ -191,10 +191,12 @@ const localStore = {
   async saveCard(pid, { projectName, partOf, parts, unfiled, moveTo, ...card }) {
     pid = pid || '';
     // Filing a task that had no project: move it into the chosen project's list.
-    if (!pid && moveTo && (db.cards[''] || []).some(c => c.id === card.id)) {
-      const from = db.cards[''], i = from.findIndex(c => c.id === card.id);
-      const moved = { ...from[i], ...card };
+    // Moving a task: into a project, to another project, or out to "no project" (the empty key).
+    if (moveTo !== undefined && moveTo !== pid && (db.cards[pid] || []).some(c => c.id === card.id)) {
+      const from = db.cards[pid], i = from.findIndex(c => c.id === card.id);
+      const moved = { ...from[i], ...card, requirements: moveTo ? card.requirements || [] : [] };
       from.splice(i, 1);
+      for (const c of from) if (c.requirements) c.requirements = c.requirements.filter(r => r !== moved.id);
       (db.cards[moveTo] || (db.cards[moveTo] = [])).push(moved);
       persist();
       return { ...moved, projectId: moveTo };

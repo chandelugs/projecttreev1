@@ -182,6 +182,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       });
       grid.append(el('div', { class: 'field wide' }, el('label', { for: 'card-field-project', text: 'Project' }), projectSelect));
     }
+    const startProject = projectSelect ? projectSelect.value : '';
     for (const f of fields) {
       const id = 'card-field-' + f.id;
       const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
@@ -274,6 +275,15 @@ export function cardEditor(card, isNew, ctx = {}) {
     const close = openModal(modal);
     const done = v => { closed = true; close(); resolve(v); };
     const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);
+    // A task that already has a project: fetch what it can link to there, then tick its current links.
+    if (startProject && refillLinks && ctx.loadTargets) {
+      refillLinks([], 'Loading what this task can link to…');
+      ctx.loadTargets(startProject).then(items => {
+        if (closed || projectSelect.value !== startProject || dirty.has('requirements')) return;
+        refillLinks(items, 'Nothing to link to in this project yet.');
+        setters.requirements(base.requirements);
+      }, () => { if (!closed && projectSelect.value === startProject) refillLinks([], 'Could not load the links for this project.'); });
+    }
     if (ctx.latest) ctx.latest.then(latest => {
       if (closed || latest === undefined) return;
       if (latest === null) { fail('Someone else has deleted this card. Close this dialog.'); save.disabled = true; del.disabled = true; return; }
@@ -296,7 +306,8 @@ export function cardEditor(card, isNew, ctx = {}) {
       } catch (err) { fail(err.message); return; }
       const next = { ...base, ...changed };
       if (!next.title) { fail('Give the card a title.'); if (titleInput) titleInput.focus(); return; }
-      done({ action: 'save', card: next, changed, base, projectId: projectSelect ? projectSelect.value : undefined });
+      done({ action: 'save', card: next, changed, base, projectId: projectSelect ? projectSelect.value : undefined,
+        links: readers.requirements ? readers.requirements() : undefined });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));

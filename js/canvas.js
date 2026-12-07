@@ -293,10 +293,13 @@ export function mountCanvas(root, source) {
   const projectNameOf = pid => (projects.find(p => p.id === pid) || {}).name || '';
   // What a task could be linked to inside another project; used when a task captured on a
   // person's canvas is given its project.
-  async function targetsIn(pid) {
+  // "self" is the task being edited: it and everything beneath it are left out, so no loops.
+  async function targetsIn(pid, self) {
     const d = await store.loadProject(pid);
+    const below = new Set(self ? [self] : []), queue = self ? [self] : [];
+    while (queue.length) { const top = queue.shift(); for (const c of d.cards) if (c.type === 'task' && (c.requirements || []).includes(top) && !below.has(c.id)) { below.add(c.id); queue.push(c.id); } }
     return [...d.cards.filter(c => c.type === 'requirement').map(r => ({ id: r.id, title: r.title, group: 'Requirements' })),
-      ...d.cards.filter(c => c.type === 'task').map(t => ({ id: t.id, title: t.title, group: 'Bigger tasks (this becomes a part of them)' }))];
+      ...d.cards.filter(c => c.type === 'task' && !below.has(c.id)).map(t => ({ id: t.id, title: t.title, group: 'Bigger tasks (this becomes a part of them)' }))];
   }
   const filing = { emptyLinks: 'Choose a project above to link this task inside it.', loadTargets: targetsIn };
   /* ---------- parts: a task linked to a bigger task is a part of it ---------- */
@@ -394,9 +397,11 @@ export function mountCanvas(root, source) {
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
     // A task with no project yet can be given one here; its links are then chosen inside that project.
-    const noProject = byAssignee && !card.projectId && store.api >= 8;
+    // On a person's canvas a task's project can be chosen or changed. (Older servers: only a
+    // task with no project yet can be given one.)
+    const noProject = byAssignee && card.type === 'task' && (store.api >= 9 || (!card.projectId && store.api >= 8));
     const result = await cardEditor(card, false, { requirements: noProject ? [] : linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee && !noProject, latest, extra,
-      ...(noProject ? { ...filing, projectChoice: { options: projects, value: '' } } : {}),
+      ...(noProject ? { emptyLinks: filing.emptyLinks, loadTargets: pid => targetsIn(pid, id), projectChoice: { options: projects, value: card.projectId || '' } } : {}),
       project: byAssignee && card.projectId ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
@@ -431,13 +436,24 @@ export function mountCanvas(root, source) {
     if (card.projectName) saved.projectName = card.projectName;
     // Send only what this person changed, so edits others made to the rest of the card survive.
     // (An older server needs the whole card, as before.)
-    const moveTo = noProject ? result.projectId || '' : '';
-    if (noProject && !moveTo) { delete result.changed.requirements; saved.requirements = []; }
-    if (moveTo) { saved.projectId = moveTo; saved.projectName = projectNameOf(moveTo); }
+    // moveTo is undefined unless the project was changed; '' means "taken out to no project".
+    const chosen = noProject ? result.projectId || '' : card.projectId || '';
+    const moveTo = noProject && chosen !== (card.projectId || '') ? chosen : undefined;
+    const moving = moveTo !== undefined;
+    if (moving && card.parts && card.parts.total) {
+      const n = card.parts.total;
+      const ok = await confirmDialog({ title: 'Move this task without its parts?', body: `It has ${n} part${n === 1 ? '' : 's'} in ${card.projectName || 'its project'}. ${n === 1 ? 'It' : 'They'} will stay there, no longer linked to it.`, confirmLabel: 'Move the task' });
+      if (!alive || !ok) return;
+    }
+    if (moving) {
+      saved.projectId = moveTo; saved.projectName = projectNameOf(moveTo);
+      saved.requirements = moveTo ? result.links || [] : [];
+      saved.partOf = []; saved.parts = null;
+    } else if (noProject && !chosen) { delete result.changed.requirements; saved.requirements = []; }
     const changedKeys = Object.keys(result.changed);
     const payload = store.api >= 2 ? { id, type: card.type, ...result.changed } : saved;
-    if (moveTo) { payload.moveTo = moveTo; if (!('requirements' in payload)) payload.requirements = saved.requirements || []; }
-    if (!changedKeys.length && !moveTo) {
+    if (moving) { payload.moveTo = moveTo; payload.requirements = saved.requirements; }
+    if (!changedKeys.length && !moving) {
       if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncParts(); syncLinks(); }
       return;
     }
@@ -452,7 +468,11 @@ export function mountCanvas(root, source) {
     renderCard(saved); syncParts(); syncLinks(); if (byAssignee) showHide();
     // If saving just hid the card (marked Done while completed tasks are hidden), say where it went.
     const vanished = !isShown(saved) && isShown(card);
-    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : moveTo ? 'Filed under ' + saved.projectName : 'Card saved', undo);
+    const saving = store.saveCard(card.projectId, payload);
+    commit(saving, vanished ? 'Marked done and hidden. Find it in the history.' : moving ? (moveTo ? 'Moved to ' + saved.projectName : 'Taken out of its project') : 'Card saved', undo);
+    // A move changes what other cards here show ("Part of: …"), so fetch the page afresh once it is saved.
+    // (Shortly after, because a refresh is held back while a dialog is still closing.)
+    if (moving) saving.then(() => setTimeout(() => { if (alive) refresh(true); }, 500), () => {});
     if (byAssignee) showUnseen();
   }
 

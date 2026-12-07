@@ -4,9 +4,11 @@
 // "api" is set when the entry also needs the server (Code.gs) at that level to be deployed.
 
 // The server level the newest features need. Keep in step with boot() in appsscript/Code.gs.
-export const SERVER_API = 8;
+export const SERVER_API = 9;
 
 export const CHANGELOG = [
+  { version: 39, date: '2026-12-07', api: 9, items: [['Added', 'A task’s project can be changed after it is set, or taken back out to “No project yet”.'], ['Changed', 'On a person’s canvas, the edit dialog now shows and edits a task’s links.']],
+    use: 'Change the Project in a task’s edit dialog on a personal page. Its links are chosen again in the new project; any parts stay behind, unlinked.' },
   { version: 38, date: '2026-12-07', api: 8, items: [['Added', '“Add task” on a person’s canvas, with or without a project.'], ['Added', 'Tasks with no project yet, visible only to the assignee, whoever added them and admins.'], ['Added', 'The Assigned line now says who assigned the task.']],
     use: 'Capture a task from your own page in seconds; give it a project later in its edit dialog. Add one on a colleague’s page to hand it to them.' },
   { version: 37, date: '2026-12-04', api: 7, items: [['Added', 'Private projects: visible only to the admin who makes them private.']],
