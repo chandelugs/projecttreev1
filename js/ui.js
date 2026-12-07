@@ -147,7 +147,7 @@ export function projectEditor(project, api = 0) {
 
 // Card form built from FIELDS. ctx.requirements lists what a task can link to: requirements and
 // bigger tasks, each { id, title, group };
-// ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
+// ctx.lockAssignee fixes the assignee; ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
 // ctx.latest, if given, is a promise for the newest saved copy of the card (null if it has
 // been deleted): when it arrives, every field the person has not touched is brought up to date.
 // Resolves {action:'save', card, changed} | {action:'delete'} | {action: ctx.extra.action} | null, where "changed" holds
@@ -161,7 +161,27 @@ export function cardEditor(card, isNew, ctx = {}) {
     const note = el('p', { class: 'form-note', role: 'status', hidden: true });
     const fail = message => { error.textContent = message; error.hidden = false; };
     const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.kind === 'links' && ctx.hideLinks));
-    let titleInput = null;
+    let titleInput = null, refillLinks = null, projectSelect = null;
+    // ctx.projectChoice = { options: [{ id, name }], value } adds a Project choice at the top, for a
+    // task captured on a person's canvas. "No project yet" is allowed. When a project is picked,
+    // ctx.loadTargets(projectId) supplies what the task can be linked to inside it.
+    if (ctx.projectChoice) {
+      projectSelect = el('select', { id: 'card-field-project' }, el('option', { value: '', text: 'No project yet' }),
+        ...ctx.projectChoice.options.map(o => el('option', { value: o.id, text: o.name })));
+      projectSelect.value = ctx.projectChoice.value || '';
+      let asked = 0;
+      projectSelect.addEventListener('change', async () => {
+        if (!refillLinks) return;
+        dirty.add('requirements');
+        const pid = projectSelect.value, mine = ++asked;
+        if (!pid) return refillLinks([], ctx.emptyLinks);
+        refillLinks([], 'Loading what this task can link to…');
+        let items = [];
+        try { items = await ctx.loadTargets(pid); } catch { items = []; }
+        if (mine === asked && !closed) refillLinks(items, 'Nothing to link to in that project yet. The task will arrive there as a floater.');
+      });
+      grid.append(el('div', { class: 'field wide' }, el('label', { for: 'card-field-project', text: 'Project' }), projectSelect));
+    }
     for (const f of fields) {
       const id = 'card-field-' + f.id;
       const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
@@ -170,13 +190,18 @@ export function cardEditor(card, isNew, ctx = {}) {
       wrap.addEventListener('change', touch);
       if (f.kind === 'links') {
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
-        if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'Nothing to link to in this project yet.' }));
-        let group = '';
-        for (const r of ctx.requirements || []) {
-          if (r.group && r.group !== group) { group = r.group; list.append(el('span', { class: 'link-group', text: group })); }
-          const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
-          list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
-        }
+        // (Re)builds the tick list. Used again when a project is chosen for a task that had none.
+        refillLinks = (items, emptyText) => {
+          list.replaceChildren();
+          if (!items.length) list.append(el('span', { class: 'topbar-label', text: emptyText || 'Nothing to link to in this project yet.' }));
+          let group = '';
+          for (const r of items) {
+            if (r.group && r.group !== group) { group = r.group; list.append(el('span', { class: 'link-group', text: group })); }
+            const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
+            list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
+          }
+        };
+        refillLinks(ctx.requirements || [], ctx.emptyLinks);
         setters[f.id] = v => { const on = new Set(v || []); for (const b of list.querySelectorAll('input')) b.checked = on.has(b.value); };
         readers[f.id] = () => [...list.querySelectorAll('input:checked')].map(b => b.value);
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
@@ -205,7 +230,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       } else {
         let input;
         if (f.kind === 'select') {
-          input = el('select', { id, disabled: !!f.fixed });
+          input = el('select', { id, disabled: !!f.fixed || (f.id === 'assignee' && !!ctx.lockAssignee) });
           if (f.optional) input.append(el('option', { value: '', text: f.optional }));
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
           setters[f.id] = v => {
@@ -271,7 +296,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       } catch (err) { fail(err.message); return; }
       const next = { ...base, ...changed };
       if (!next.title) { fail('Give the card a title.'); if (titleInput) titleInput.focus(); return; }
-      done({ action: 'save', card: next, changed, base });
+      done({ action: 'save', card: next, changed, base, projectId: projectSelect ? projectSelect.value : undefined });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));

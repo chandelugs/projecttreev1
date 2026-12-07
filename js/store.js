@@ -59,7 +59,9 @@ const remoteStore = {
   async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
   async saveCard(pid, card) {
-    const { projectName, partOf, parts, ...rest } = card;
+    const { projectName, partOf, parts, unfiled, ...rest } = card;
+    // A task being filed into a project: drop that project's cached copy so it is fetched fresh.
+    if (rest.moveTo) delete cache.loads[rest.moveTo];
     touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
@@ -120,7 +122,7 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 7, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 8, unseen: {},
   async weekChanges() { return []; },
   async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
@@ -139,6 +141,7 @@ const localStore = {
   async listProjects() {
     this.unseen = {};
     for (const p of db.projects) if (!p.archived) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
+    for (const c of db.cards[''] || []) if (c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
     return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) }));
   },
   peekProjects() { return null; },
@@ -180,10 +183,23 @@ const localStore = {
           parts: mine.length ? { open: mine.filter(x => x.status !== 'done').length, total: mine.length } : null });
       }
     }
-    const projects = db.projects.map(p => ({ id: p.id, name: p.name }));
+    // Tasks with no project yet live under the empty key.
+    for (const c of db.cards[''] || []) if (c.assignee === name) cards.push({ ...c, projectId: '', projectName: '', partOf: [], parts: null });
+    const projects = db.projects.filter(p => !p.archived).map(p => ({ id: p.id, name: p.name }));
     return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
   },
-  async saveCard(pid, { projectName, partOf, parts, ...card }) {
+  async saveCard(pid, { projectName, partOf, parts, unfiled, moveTo, ...card }) {
+    pid = pid || '';
+    // Filing a task that had no project: move it into the chosen project's list.
+    if (!pid && moveTo && (db.cards[''] || []).some(c => c.id === card.id)) {
+      const from = db.cards[''], i = from.findIndex(c => c.id === card.id);
+      const moved = { ...from[i], ...card };
+      from.splice(i, 1);
+      (db.cards[moveTo] || (db.cards[moveTo] = [])).push(moved);
+      persist();
+      return { ...moved, projectId: moveTo };
+    }
+    if (!pid && !(db.cards[''] || []).some(c => c.id === card.id)) card.issuer = this.me.name;
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
@@ -203,6 +219,7 @@ const localStore = {
     return { ...card };
   },
   async deleteCard(pid, id) {
+    pid = pid || '';
     if ((db.cards[pid] || []).some(c => c.id === id && c.kind === 'documentation')) throw new Error('The Documentation card cannot be deleted.');
     db.cards[pid] = (db.cards[pid] || []).filter(c => c.id !== id);
     for (const c of db.cards[pid]) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);

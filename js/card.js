@@ -32,7 +32,7 @@ export function drawCard(node, card, opts = {}) {
     const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
     meta.append(card.priority === 'high' ? mark('high-priority', p) : p);
   }
-  if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) })));
+  if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) + (card.assignedBy ? ' by ' + card.assignedBy : '') })));
   const unseen = card.type === 'task' && flag(card.unseen);
   node.dataset.unseen = unseen ? 'yes' : '';
   const newBadge = unseen ? mark('not-yet-seen', el('div', { class: 'card-new', text: card.assignee === opts.meName ? 'New for you' : 'Not yet seen by ' + card.assignee })) : null;
@@ -45,7 +45,9 @@ export function drawCard(node, card, opts = {}) {
   const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
     el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
   // On a person's canvas the label is the project's name, and pressing it opens that project.
-  const typeLabel = opts.showProject
+  const typeLabel = opts.showProject && !card.projectId
+    ? mark('no-project', el('span', { class: 'card-type card-noproject', text: 'No project yet' }))
+    : opts.showProject
     ? (opts.onProject ? el('button', { class: 'card-type card-project', type: 'button', text: card.projectName || '', 'aria-label': 'Open project ' + (card.projectName || ''), onclick: opts.onProject })
       : el('span', { class: 'card-type card-project', text: card.projectName || '' }))
     : el('span', { class: 'card-type', text: isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) });

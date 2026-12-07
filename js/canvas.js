@@ -95,7 +95,10 @@ export function mountCanvas(root, source) {
     seenAllBtn.dataset.armed = ''; seenAllBtn.textContent = 'Mark all as seen';
     clearMarks(unseenCards()); toast('Marked as seen');
   });
-  unseenBtn.hidden = seenAllBtn.hidden = true;
+  // Tasks captured here that have not been given a project yet.
+  const unfiledCards = () => [...cards.values()].filter(c => c.type === 'task' && !c.projectId);
+  const unfiledBtn = btn('', () => { const ids = unfiledCards().filter(isShown).map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unfiled-count', 'Show the tasks with no project yet');
+  unseenBtn.hidden = seenAllBtn.hidden = unfiledBtn.hidden = true;
   const privateChip = el('span', { class: 'private-badge', text: 'Private', title: 'Only you can see this project', hidden: true });
   const undoBtn = btn('Undo', () => commands.undo(), '', 'Undo the last change to the arrangement (Ctrl+Z)');
   // Hide completed (a person's canvas only). If the cards are in a Group by or Sort arrangement,
@@ -125,8 +128,9 @@ export function mountCanvas(root, source) {
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
+      store.me.canCreate && byAssignee && store.api >= 8 ? btn('Add task', () => commands.capture(), 'btn-primary', 'Add a task for ' + source.name) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
-      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn,
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, unfiledBtn, hideBtn,
         store.api >= 5 && (store.me.admin || store.me.name === source.name)
           ? btn(store.me.name === source.name ? 'My history' : source.name + '’s history', () => openHistory({ name: source.name, onJump: jumpTo }), '', 'Open the history of changes') : null) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
@@ -249,7 +253,7 @@ export function mountCanvas(root, source) {
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true, ...partInfo(card),
-      onProject: () => openProjectOf(card) });
+      onProject: card.projectId ? () => openProjectOf(card) : null });
     placeCard(card.id);
     node.hidden = !isShown(card);
     if (!node.hidden || !sizes.has(card.id)) sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
@@ -286,6 +290,15 @@ export function mountCanvas(root, source) {
     }
   }
   const requirements = () => [...cards.values()].filter(c => c.type === 'requirement');
+  const projectNameOf = pid => (projects.find(p => p.id === pid) || {}).name || '';
+  // What a task could be linked to inside another project; used when a task captured on a
+  // person's canvas is given its project.
+  async function targetsIn(pid) {
+    const d = await store.loadProject(pid);
+    return [...d.cards.filter(c => c.type === 'requirement').map(r => ({ id: r.id, title: r.title, group: 'Requirements' })),
+      ...d.cards.filter(c => c.type === 'task').map(t => ({ id: t.id, title: t.title, group: 'Bigger tasks (this becomes a part of them)' }))];
+  }
+  const filing = { emptyLinks: 'Choose a project above to link this task inside it.', loadTargets: targetsIn };
   /* ---------- parts: a task linked to a bigger task is a part of it ---------- */
   const isTask = id => cards.has(id) && cards.get(id).type === 'task';
   const partsOfTask = id => [...cards.values()].filter(c => c.type === 'task' && (c.requirements || []).includes(id));
@@ -358,6 +371,9 @@ export function mountCanvas(root, source) {
     unseenBtn.hidden = n === 0;
     unseenBtn.textContent = n + ' not yet seen';
     seenAllBtn.hidden = n === 0 || store.me.name !== source.name;
+    const u = unfiledCards().length;
+    unfiledBtn.hidden = u === 0;
+    unfiledBtn.textContent = u + ' with no project';
   }
   function clearMarks(list) {
     if (!list.length) return;
@@ -377,8 +393,11 @@ export function mountCanvas(root, source) {
     // on anyone's task. Not offered where the mark is already showing.
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
-    const result = await cardEditor(card, false, { requirements: linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra,
-      project: byAssignee ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
+    // A task with no project yet can be given one here; its links are then chosen inside that project.
+    const noProject = byAssignee && !card.projectId && store.api >= 8;
+    const result = await cardEditor(card, false, { requirements: noProject ? [] : linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee && !noProject, latest, extra,
+      ...(noProject ? { ...filing, projectChoice: { options: projects, value: '' } } : {}),
+      project: byAssignee && card.projectId ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
       const before = cards.get(id), next = { ...before, unseen: true };
@@ -412,9 +431,13 @@ export function mountCanvas(root, source) {
     if (card.projectName) saved.projectName = card.projectName;
     // Send only what this person changed, so edits others made to the rest of the card survive.
     // (An older server needs the whole card, as before.)
+    const moveTo = noProject ? result.projectId || '' : '';
+    if (noProject && !moveTo) { delete result.changed.requirements; saved.requirements = []; }
+    if (moveTo) { saved.projectId = moveTo; saved.projectName = projectNameOf(moveTo); }
     const changedKeys = Object.keys(result.changed);
     const payload = store.api >= 2 ? { id, type: card.type, ...result.changed } : saved;
-    if (!changedKeys.length) {
+    if (moveTo) { payload.moveTo = moveTo; if (!('requirements' in payload)) payload.requirements = saved.requirements || []; }
+    if (!changedKeys.length && !moveTo) {
       if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncParts(); syncLinks(); }
       return;
     }
@@ -429,7 +452,8 @@ export function mountCanvas(root, source) {
     renderCard(saved); syncParts(); syncLinks(); if (byAssignee) showHide();
     // If saving just hid the card (marked Done while completed tasks are hidden), say where it went.
     const vanished = !isShown(saved) && isShown(card);
-    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : 'Card saved', undo);
+    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : moveTo ? 'Filed under ' + saved.projectName : 'Card saved', undo);
+    if (byAssignee) showUnseen();
   }
 
   /* ---------- selection ---------- */
@@ -482,7 +506,7 @@ export function mountCanvas(root, source) {
     type: { label: 'type', options: CARD_TYPES, of: c => c.type },
     priority: { label: 'priority', options: [...PRIORITIES].reverse().concat({ id: '', label: 'No priority' }), of: c => c.priority || '', sort: byDue },
     deadline: { label: 'deadline', options: DEADLINE_BUCKETS, of: c => deadlineBucket(c), sort: byDue },
-    project: { label: 'project', options: projects.map(p => ({ id: p.id, label: p.name })), of: c => c.projectId },
+    project: { label: 'project', options: projects.map(p => ({ id: p.id, label: p.name })).concat({ id: '', label: 'No project yet' }), of: c => c.projectId || '' },
   });
   const commands = {
     async add(type) {
@@ -505,6 +529,29 @@ export function mountCanvas(root, source) {
       queueSave();
       commit(store.saveCard(source.id, saved), labelOf(CARD_TYPES, saved.type) + ' added',
         () => { removeCard(saved.id); syncParts(); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
+    },
+    // On a person's canvas: capture a task for that person. A project is optional; without one
+    // the task is visible only to them, to whoever added it and to admins, until it is filed.
+    async capture() {
+      const draft = {};
+      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      draft.type = 'task'; draft.assignee = source.name; draft.requirements = [];
+      const result = await cardEditor(draft, true, { requirements: [], ...filing, projectChoice: { options: projects, value: '' }, lockAssignee: true });
+      if (!result || !alive) return;
+      const pid = result.projectId || '';
+      const saved = { ...result.card, id: store.newId(), projectId: pid, projectName: projectNameOf(pid),
+        unseen: source.name === store.me.name ? '' : true, assignedAt: todayISO(), assignedBy: store.me.name || '' };
+      if (!pid) saved.requirements = [];
+      cards.set(saved.id, saved);
+      view.positions[saved.id] = freeSpot();
+      const node = renderCard(saved);
+      node.classList.add('entering');
+      node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
+      syncParts(); showUnseen(); showHide();
+      empty.hidden = true;
+      queueSave();
+      commit(store.saveCard(pid, saved), pid ? 'Task added to ' + saved.projectName : 'Task added with no project yet',
+        () => { removeCard(saved.id); refreshSelection(); showUnseen(); empty.hidden = nodes.size > 0; });
     },
     // One labelled column per value, in the order the options are defined.
     group(key) {
@@ -718,10 +765,20 @@ export function mountCanvas(root, source) {
     clear();
     if (!alive) return;
     if (data) { lastSync = Date.now(); showSync(); }
-    if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); } return; }
+    if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); tryFocus(); } focusOnOpen = null; return; }
     if (!data) { nav.go('projects'); return; }
     show(data);
+    focusOnOpen = null;
   })();
+  // Selects and centres the card this canvas was opened for, once that card is on it. The first
+  // draw may come from an older copy that does not have the card yet, so this is tried again
+  // when the fresh data arrives.
+  function tryFocus() {
+    if (!focusOnOpen || byAssignee || focusOnOpen.projectId !== source.id || !cards.has(focusOnOpen.cardId)) return;
+    commands.select([focusOnOpen.cardId]);
+    flyTo(fitView(view.positions, [focusOnOpen.cardId]));
+    focusOnOpen = null;
+  }
   function show(data) {
     title.textContent = data.project.name;
     privateChip.hidden = !data.project.private;
@@ -736,11 +793,7 @@ export function mountCanvas(root, source) {
     if (byAssignee && fresh && data.cards.length) { const l = stack(STATUSES.map(o => ({ label: o.label, cards: data.cards.filter(c => c.status === o.id).sort(byDue) })), true); Object.assign(view.positions, l.targets); for (const id of nodes.keys()) placeCard(id); setLabels(l.labels); view.camera = null; }
     Object.assign(cam, view.camera || fitView());
     applyCamera();
-    if (focusOnOpen && !byAssignee && focusOnOpen.projectId === source.id && cards.has(focusOnOpen.cardId)) {
-      commands.select([focusOnOpen.cardId]);
-      flyTo(fitView(view.positions, [focusOnOpen.cardId]));
-    }
-    focusOnOpen = null;
+    tryFocus();
     // Card heights shift once web fonts arrive; re-measure so links stay centred.
     document.fonts?.ready.then(() => {
       if (!alive) return;

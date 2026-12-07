@@ -115,7 +115,7 @@ const LOG_LABELS = {
   status: { todo: 'To do', doing: 'Doing', done: 'Done', flagged: 'Flagged' },
   priority: { low: 'Low', medium: 'Medium', high: 'High' },
 };
-const LOG_FIELDS = { title: 'Title', status: 'Status', assignee: 'Assignee', due: 'Due date', priority: 'Priority', notes: 'Notes', links: 'Links',
+const LOG_FIELDS = { project: 'Project', title: 'Title', status: 'Status', assignee: 'Assignee', due: 'Due date', priority: 'Priority', notes: 'Notes', links: 'Links',
   requirements: 'Linked to', private: 'Private', name: 'Project name', description: 'Description', notionId: 'Project ID', archived: 'Archived', critical: 'Critical' };
 function bool_(v) { return v === true || String(v).toLowerCase() === 'true'; }
 // A value as a person would read it: labels for statuses, DD/MM/YYYY for dates, Yes/No for ticks.
@@ -281,9 +281,10 @@ function boot() {
   const active = {}, unseen = {};
   projects.forEach(function (p) { if (!p.archived) active[p.id] = true; });
   cards.forEach(function (c) {
-    if (c.type === 'task' && c.assignee && bool_(c.unseen) && active[c.projectId]) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
+    if (c.type !== 'task' || !c.assignee || !bool_(c.unseen)) return;
+    if (c.projectId ? active[c.projectId] : seesUnfiled_(me, c)) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 7 };
+  return { me: me, projects: projects, unseen: unseen, api: 8 };
 }
 
 function createProject(name, isPrivate) {
@@ -368,6 +369,13 @@ function project_(me, pid) {
   const p = table_('Projects').rows.filter(function (r) { return r.id === pid; })[0];
   need_(p && canSee_(me, p), 'That project no longer exists.');
   return p;
+}
+
+/* ---------- tasks with no project yet ---------- */
+// A task can be captured before it belongs to any project: its projectId is empty. Until it is
+// filed into a project it is visible only to its assignee, to whoever issued it, and to admins.
+function seesUnfiled_(me, r) {
+  return me.admin || (!!me.name && me.name === r.assignee) || String(r.issuer || '').toLowerCase() === me.email;
 }
 
 function archived_(p) { return p.archived === true || String(p.archived).toLowerCase() === 'true'; }
@@ -463,10 +471,10 @@ function loadAssignee(name) {
     });
   });
   const cards = all
-    .filter(function (r) { return r.type === 'task' && r.assignee === name && names[r.projectId]; })
+    .filter(function (r) { return r.type === 'task' && r.assignee === name && (r.projectId ? names[r.projectId] : seesUnfiled_(me, r)); })
     .map(function (r) {
       const c = toCard_(r);
-      c.projectName = names[r.projectId];
+      c.projectName = r.projectId ? names[r.projectId] : '';
       c.partOf = c.requirements.filter(function (id) { return taskTitle[id] !== undefined; }).map(function (id) { return taskTitle[id]; });
       c.parts = partsOf[r.id] || null;
       return c;
@@ -478,23 +486,34 @@ function saveCard(pid, card) {
   const me = me_();
   card = card || {};
   return locked_(function () {
-    const project = project_(me, pid);
+    // An empty project id means a task with no project yet.
+    pid = String(pid || '');
+    const unfiled = pid === '';
+    const project = unfiled ? { id: '', name: 'No project' } : project_(me, pid);
     const t = table_('Cards');
-    const existing = card.id ? t.rows.filter(function (r) { return r.id === card.id && r.projectId === pid; })[0] : null;
+    const existing = card.id ? t.rows.filter(function (r) { return r.id === card.id && String(r.projectId || '') === pid; })[0] : null;
     if (!existing) need_(me.canCreate, 'You do not have permission to add cards. Ask an admin.');
+    if (unfiled && existing) need_(seesUnfiled_(me, existing), 'That task no longer exists.');
+    // Filing: an unfiled task is given its project. From then on it is an ordinary project task.
+    const target = unfiled && existing && card.moveTo ? project_(me, String(card.moveTo)) : null;
     // For an existing card the incoming object may hold only the fields that changed: start from
     // what is saved and lay the changes over it, so nobody else's edits to other fields are lost.
     const row = {};
     if (existing) Object.keys(existing).forEach(function (k) { if (k !== '_row') row[k] = existing[k]; });
-    Object.keys(card).forEach(function (k) { if (['_row', 'projectName', 'partOf', 'parts'].indexOf(k) < 0) row[k] = card[k]; });
+    Object.keys(card).forEach(function (k) { if (['_row', 'projectName', 'partOf', 'parts', 'moveTo', 'unfiled', 'issuer'].indexOf(k) < 0) row[k] = card[k]; });
     need_(String(row.title || '').trim(), 'Give the card a title.');
     if (!existing) need_(CARD_TYPES.indexOf(card.type) >= 0, 'Unknown card type.');
+    if (unfiled && !existing) {
+      need_(card.type === 'task', 'Only tasks can exist without a project.');
+      need_(TEAM.indexOf(String(row.assignee || '')) >= 0, 'A task with no project needs an assignee.');
+    }
+    row.issuer = existing ? existing.issuer || '' : me.email;
     row.id = existing ? existing.id : (/^[a-z0-9]{8,16}$/.test(String(card.id || '')) ? card.id : Utilities.getUuid().slice(0, 8));
     row.type = existing ? existing.type : card.type;
     row.kind = existing ? existing.kind || '' : '';   // only the server creates Documentation cards
     row.links = cleanLinks_(row.links);
-    row.projectId = pid;
-    if (row.type !== 'task') row.requirements = '';
+    row.projectId = target ? target.id : pid;
+    if (row.type !== 'task' || (unfiled && !target)) row.requirements = '';
     else if (Object.prototype.toString.call(row.requirements) === '[object Array]') row.requirements = row.requirements.join(',');
     else row.requirements = String(row.requirements || '');
     // Record the day a card first reaches Done; clear it if the card is reopened.
@@ -526,22 +545,24 @@ function saveCard(pid, card) {
       if (k !== 'requirements') return show_(k, v);
       return String(v || '').split(',').filter(String).map(function (x) { return titles[x] || x; }).join('; ');
     };
-    const base = { projectId: pid, project: project.name, cardId: row.id, card: row.title };
+    const base = { projectId: row.projectId, project: target ? target.name : project.name, cardId: row.id, card: row.title };
     const entries = [];
     if (!existing) {
       const parts = [row.type, read('status', row.status), row.assignee, row.due ? 'due ' + read('due', row.due) : '', row.priority ? read('priority', row.priority) + ' priority' : '', row.requirements ? 'linked to ' + read('requirements', row.requirements) : ''];
-      entries.push({ projectId: pid, project: project.name, cardId: row.id, card: row.title, action: 'Card added', to: parts.filter(String).join(' · ') });
+      entries.push({ projectId: base.projectId, project: base.project, cardId: row.id, card: row.title, action: 'Card added', to: parts.filter(String).join(' · ') });
     } else {
       Object.keys(row).forEach(function (k) {
-        if (['_row', 'id', 'projectId', 'type', 'kind', 'updatedAt', 'updatedBy', 'completedAt', 'unseen', 'assignedAt', 'assignedBy'].indexOf(k) >= 0) return;
+        if (['_row', 'id', 'projectId', 'type', 'kind', 'updatedAt', 'updatedBy', 'completedAt', 'unseen', 'assignedAt', 'assignedBy', 'issuer'].indexOf(k) >= 0) return;
         const from = read(k, existing[k]), to = read(k, row[k]);
         if (from !== to) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: k, from: from, to: to });
       });
     }
+    if (target) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card changed', field: 'project', from: 'No project', to: target.name });
     if (seenNow) entries.push({ projectId: base.projectId, project: base.project, cardId: base.cardId, card: base.card, action: 'Card seen' });
     log_(me, entries);
     const out = toCard_(row);
     out.updatedAt = cell_(row.updatedAt);
+    out.projectName = target ? target.name : (unfiled ? '' : project.name);
     return out;
   });
 }
@@ -554,9 +575,9 @@ function completedTasks() {
   const names = {};
   table_('Projects').rows.forEach(function (p) { if (canSee_(me, p)) names[p.id] = p.name; });
   return table_('Cards').rows
-    .filter(function (r) { return r.type === 'task' && r.status === 'done' && names[r.projectId]; })
+    .filter(function (r) { return r.type === 'task' && r.status === 'done' && (!r.projectId || names[r.projectId]); })
     .map(function (r) {
-      return { id: r.id, title: r.title, assignee: r.assignee || '', projectName: names[r.projectId],
+      return { id: r.id, title: r.title, assignee: r.assignee || '', projectName: r.projectId ? names[r.projectId] : 'No project',
         completedAt: r.completedAt || r.updatedAt || '', approx: !r.completedAt };
     });
 }
@@ -571,7 +592,7 @@ function markSeen(items) {
     const t = table_('Cards'), names = {}, entries = [];
     table_('Projects').rows.forEach(function (p) { names[p.id] = p.name; });
     (items || []).forEach(function (it) {
-      const r = t.rows.filter(function (x) { return x.id === it.id && x.projectId === it.pid; })[0];
+      const r = t.rows.filter(function (x) { return x.id === it.id && String(x.projectId || '') === String(it.pid || ''); })[0];
       if (r && hidden[r.projectId]) return;
       if (!r || r.assignee !== me.name || !bool_(r.unseen)) return;
       setCell_(t, r._row, 'unseen', '');
@@ -591,7 +612,7 @@ function markUnseen(items) {
     const t = table_('Cards'), names = {}, entries = [];
     table_('Projects').rows.forEach(function (p) { names[p.id] = p.name; });
     (items || []).forEach(function (it) {
-      const r = t.rows.filter(function (x) { return x.id === it.id && x.projectId === it.pid; })[0];
+      const r = t.rows.filter(function (x) { return x.id === it.id && String(x.projectId || '') === String(it.pid || ''); })[0];
       if (r && hidden[r.projectId]) return;
       if (!r || r.type !== 'task' || !r.assignee || bool_(r.unseen)) return;
       need_(me.admin || (me.name && me.name === r.assignee), 'Only the assignee or an admin can mark a task as not yet seen.');
@@ -661,8 +682,10 @@ function weekChanges(start) {
 // dialog opens, so the form starts from current values.
 function getCard(pid, id) {
   const me = me_();
-  if (hidden_(me)[pid]) return null;
-  const r = table_('Cards').rows.filter(function (x) { return x.id === id && x.projectId === pid; })[0];
+  pid = String(pid || '');
+  if (pid && hidden_(me)[pid]) return null;
+  const r = table_('Cards').rows.filter(function (x) { return x.id === id && String(x.projectId || '') === pid; })[0];
+  if (r && !pid && !seesUnfiled_(me, r)) return null;
   return r ? toCard_(r) : null;
 }
 
@@ -671,13 +694,15 @@ function deleteCard(pid, id) {
   need_(me.canCreate, 'You do not have permission to delete cards. Ask an admin.');
   return locked_(function () {
     let t = table_('Cards');
-    const project = project_(me, pid);
-    const gone = t.rows.filter(function (r) { return r.id === id && r.projectId === pid; })[0];
+    pid = String(pid || '');
+    const project = pid ? project_(me, pid) : { name: 'No project' };
+    const gone = t.rows.filter(function (r) { return r.id === id && String(r.projectId || '') === pid; })[0];
+    if (!pid && gone) need_(seesUnfiled_(me, gone), 'That task no longer exists.');
     need_(!(gone && gone.kind === 'documentation'), 'The Documentation card cannot be deleted.');
     const entries = gone ? [{ projectId: pid, project: project.name, cardId: id, card: gone.title, action: 'Card deleted', from: gone.type }] : [];
     // Unlink it from any task first; those tasks stay on the canvas as floaters.
     t.rows.forEach(function (r) {
-      if (r.projectId !== pid || !r.requirements) return;
+      if (!pid || r.projectId !== pid || !r.requirements) return;
       const kept = String(r.requirements).split(',').filter(function (x) { return x && x !== id; });
       if (kept.join(',') !== r.requirements) {
         r.requirements = kept.join(','); write_(t, r);
@@ -686,7 +711,7 @@ function deleteCard(pid, id) {
     });
     log_(me, entries);
     t = table_('Cards');
-    deleteRows_(t, function (r) { return r.id === id && r.projectId === pid; });
+    deleteRows_(t, function (r) { return r.id === id && String(r.projectId || '') === pid; });
     return true;
   });
 }

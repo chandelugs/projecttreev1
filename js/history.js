@@ -43,7 +43,7 @@ export function openHistory({ name, onJump }) {
       const day = r.when.slice(0, 10);
       if (day !== lastDay) { lastDay = day; list.append(el('h3', { class: 'history-day', text: formatDate(day) })); }
       const card = r.card
-        ? (r.exists ? el('button', { class: 'link-button', type: 'button', text: r.card, 'aria-label': 'Open ' + r.card, onclick: () => { end(); onJump(r.projectId, r.cardId); } }) : el('b', { text: r.card + (r.action === 'Card deleted' ? '' : ' (deleted since)') }))
+        ? (r.exists && r.projectId ? el('button', { class: 'link-button', type: 'button', text: r.card, 'aria-label': 'Open ' + r.card, onclick: () => { end(); onJump(r.projectId, r.cardId); } }) : el('b', { text: r.card + (r.exists || r.action === 'Card deleted' ? '' : ' (deleted since)') }))
         : el('b', { text: r.project || 'Project' });
       list.append(el('div', { class: 'history-row' },
         el('span', { class: 'history-time', text: r.when.slice(11, 16) }),

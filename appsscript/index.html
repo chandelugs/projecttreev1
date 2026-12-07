@@ -140,6 +140,7 @@ button, input, select { font: inherit; color: inherit; }
 .card[data-kind="documentation"] .card-body { border-style: dashed; border-left-style: solid; }
 .card-new { align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--surface); background: var(--new); padding: 2px 7px; border-radius: 4px; }
 .card[data-unseen="yes"] .card-body { box-shadow: 0 0 0 2px var(--new), var(--shadow); }
+.unfiled-count { color: var(--muted); border-style: dashed; }
 .unseen-count { color: var(--new); border-color: var(--new); font-weight: 600; }
 .unseen-pill { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--new); color: var(--surface); font-size: 11px; font-weight: 700; }
 .changes-body { display: flex; flex-direction: column; gap: 20px; }
@@ -153,6 +154,7 @@ button, input, select { font: inherit; color: inherit; }
 .card-project { border: 0; background: none; padding: 0; font-family: inherit; text-align: left; overflow-wrap: anywhere; }
 button.card-project { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; color: var(--accent); }
 button.card-project:hover { text-decoration-thickness: 2px; }
+.card-noproject { border: 1.5px dashed var(--muted); border-radius: 4px; padding: 1px 6px; }
 .card-partof { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .parts-count { font-weight: 600; color: var(--muted); }
 .parts-count.parts-open { color: var(--ink); padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 4px; }
@@ -514,9 +516,11 @@ return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, P
 })();
 const __changelog = (() => {
 
-const SERVER_API = 7;
+const SERVER_API = 8;
 
 const CHANGELOG = [
+  { version: 38, date: '2026-12-07', api: 8, items: [['Added', '“Add task” on a person’s canvas, with or without a project.'], ['Added', 'Tasks with no project yet, visible only to the assignee, whoever added them and admins.'], ['Added', 'The Assigned line now says who assigned the task.']],
+    use: 'Capture a task from your own page in seconds; give it a project later in its edit dialog. Add one on a colleague’s page to hand it to them.' },
   { version: 37, date: '2026-12-04', api: 7, items: [['Added', 'Private projects: visible only to the admin who makes them private.']],
     use: 'Tick “Private” when creating a project, or set “Visible to: Only me” in Edit. Nobody else sees it, its tasks, or its changes.' },
   { version: 36, date: '2026-12-04', api: 6, items: [['Added', 'A task can be linked to a bigger task, making it a part of it.'], ['Added', 'Bigger tasks show how many parts are open; parts show what they belong to.'], ['Changed', 'Tidy sets parts in under their task.'], ['Changed', '“Linked requirements” in the edit dialog is now “Linked to”.']],
@@ -756,7 +760,24 @@ function cardEditor(card, isNew, ctx = {}) {
     const note = el('p', { class: 'form-note', role: 'status', hidden: true });
     const fail = message => { error.textContent = message; error.hidden = false; };
     const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.kind === 'links' && ctx.hideLinks));
-    let titleInput = null;
+    let titleInput = null, refillLinks = null, projectSelect = null;
+    if (ctx.projectChoice) {
+      projectSelect = el('select', { id: 'card-field-project' }, el('option', { value: '', text: 'No project yet' }),
+        ...ctx.projectChoice.options.map(o => el('option', { value: o.id, text: o.name })));
+      projectSelect.value = ctx.projectChoice.value || '';
+      let asked = 0;
+      projectSelect.addEventListener('change', async () => {
+        if (!refillLinks) return;
+        dirty.add('requirements');
+        const pid = projectSelect.value, mine = ++asked;
+        if (!pid) return refillLinks([], ctx.emptyLinks);
+        refillLinks([], 'Loading what this task can link to…');
+        let items = [];
+        try { items = await ctx.loadTargets(pid); } catch { items = []; }
+        if (mine === asked && !closed) refillLinks(items, 'Nothing to link to in that project yet. The task will arrive there as a floater.');
+      });
+      grid.append(el('div', { class: 'field wide' }, el('label', { for: 'card-field-project', text: 'Project' }), projectSelect));
+    }
     for (const f of fields) {
       const id = 'card-field-' + f.id;
       const wrap = el('div', { class: 'field' + (f.wide ? ' wide' : '') });
@@ -765,13 +786,17 @@ function cardEditor(card, isNew, ctx = {}) {
       wrap.addEventListener('change', touch);
       if (f.kind === 'links') {
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
-        if (!(ctx.requirements || []).length) list.append(el('span', { class: 'topbar-label', text: 'Nothing to link to in this project yet.' }));
-        let group = '';
-        for (const r of ctx.requirements || []) {
-          if (r.group && r.group !== group) { group = r.group; list.append(el('span', { class: 'link-group', text: group })); }
-          const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
-          list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
-        }
+        refillLinks = (items, emptyText) => {
+          list.replaceChildren();
+          if (!items.length) list.append(el('span', { class: 'topbar-label', text: emptyText || 'Nothing to link to in this project yet.' }));
+          let group = '';
+          for (const r of items) {
+            if (r.group && r.group !== group) { group = r.group; list.append(el('span', { class: 'link-group', text: group })); }
+            const box = el('input', { type: 'checkbox', id: id + '-' + r.id, value: r.id });
+            list.append(el('label', { class: 'check', for: id + '-' + r.id }, box, el('span', { text: r.title })));
+          }
+        };
+        refillLinks(ctx.requirements || [], ctx.emptyLinks);
         setters[f.id] = v => { const on = new Set(v || []); for (const b of list.querySelectorAll('input')) b.checked = on.has(b.value); };
         readers[f.id] = () => [...list.querySelectorAll('input:checked')].map(b => b.value);
         wrap.append(el('span', { class: 'field-label', text: f.label }), list);
@@ -800,7 +825,7 @@ function cardEditor(card, isNew, ctx = {}) {
       } else {
         let input;
         if (f.kind === 'select') {
-          input = el('select', { id, disabled: !!f.fixed });
+          input = el('select', { id, disabled: !!f.fixed || (f.id === 'assignee' && !!ctx.lockAssignee) });
           if (f.optional) input.append(el('option', { value: '', text: f.optional }));
           for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
           setters[f.id] = v => {
@@ -864,7 +889,7 @@ function cardEditor(card, isNew, ctx = {}) {
       } catch (err) { fail(err.message); return; }
       const next = { ...base, ...changed };
       if (!next.title) { fail('Give the card a title.'); if (titleInput) titleInput.focus(); return; }
-      done({ action: 'save', card: next, changed, base });
+      done({ action: 'save', card: next, changed, base, projectId: projectSelect ? projectSelect.value : undefined });
     });
     cancel.addEventListener('click', () => done(null));
     modal.addEventListener('dismiss', () => done(null));
@@ -901,7 +926,7 @@ function drawCard(node, card, opts = {}) {
     const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
     meta.append(card.priority === 'high' ? mark('high-priority', p) : p);
   }
-  if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) })));
+  if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) + (card.assignedBy ? ' by ' + card.assignedBy : '') })));
   const unseen = card.type === 'task' && flag(card.unseen);
   node.dataset.unseen = unseen ? 'yes' : '';
   const newBadge = unseen ? mark('not-yet-seen', el('div', { class: 'card-new', text: card.assignee === opts.meName ? 'New for you' : 'Not yet seen by ' + card.assignee })) : null;
@@ -913,7 +938,9 @@ function drawCard(node, card, opts = {}) {
   const links = parseLinks(card.links);
   const linkList = links.length ? mark('links', el('div', { class: 'card-links' }, ...links.map(l =>
     el('a', { class: 'card-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label || l.url.slice(8, 48) })))) : null;
-  const typeLabel = opts.showProject
+  const typeLabel = opts.showProject && !card.projectId
+    ? mark('no-project', el('span', { class: 'card-type card-noproject', text: 'No project yet' }))
+    : opts.showProject
     ? (opts.onProject ? el('button', { class: 'card-type card-project', type: 'button', text: card.projectName || '', 'aria-label': 'Open project ' + (card.projectName || ''), onclick: opts.onProject })
       : el('span', { class: 'card-type card-project', text: card.projectName || '' }))
     : el('span', { class: 'card-type', text: isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) });
@@ -964,14 +991,16 @@ const LEGEND = [
       card: task({ title: 'Check clasp samples', assignee: 'Ronan', due: nextWorkingDay() }) },
     { term: 'High priority', caption: 'Shown in bold. Low and Medium are shown in plain text.', covers: ['mark:high-priority'],
       card: task({ title: 'Confirm clasp tolerance', assignee: 'Reynard', priority: 'high' }) },
-    { term: 'Not yet seen', caption: 'Given to someone who has not opened it yet. Only that person can clear it, by opening or changing the task. They see “New for you”.', covers: ['mark:not-yet-seen', 'mark:assigned-date'],
-      card: task({ title: 'Photograph samples', assignee: 'Jie Lin', unseen: true, assignedAt: todayISO() }) },
+    { term: 'Not yet seen', caption: 'Given to someone who has not opened it yet. Only that person can clear it, by opening or changing the task. They see “New for you”. The Assigned line says when it was given and by whom.', covers: ['mark:not-yet-seen', 'mark:assigned-date'],
+      card: task({ title: 'Photograph samples', assignee: 'Jie Lin', unseen: true, assignedAt: todayISO(), assignedBy: 'Chan Leong' }) },
     { term: 'Notes', caption: 'Shown in full under the card details.', covers: ['mark:notes'],
       card: task({ title: 'Edge paint trial', notes: 'Second coat cracked on the first sample. Trying a thinner mix.' }) },
   ] },
   { group: 'On a person’s canvas', entries: [
+    { term: 'No project yet', caption: 'A task captured before it belongs to a project. Only its assignee, whoever added it and admins can see it. Give it a project in its edit dialog.', covers: ['mark:no-project'],
+      card: task({ title: 'Ask vendor about lead time', status: 'todo', assignee: 'Alexis', projectId: '' }), opts: { showProject: true } },
     { term: 'Project name', caption: 'Each task is labelled with its project. Press the name to open that project with the task selected.', covers: ['sample:project-label'],
-      card: task({ title: 'Shortlist six colourways', status: 'doing', projectName: 'CNY Collection' }), opts: { showProject: true } },
+      card: task({ title: 'Shortlist six colourways', status: 'doing', projectId: 'example', projectName: 'CNY Collection' }), opts: { showProject: true } },
   ] },
   { group: 'Tasks broken into parts', entries: [
     { term: 'Parts open', caption: 'This task has smaller tasks linked to it, and some are not Done. It reads “All parts done” once they are.', covers: ['mark:parts'],
@@ -1104,7 +1133,8 @@ const remoteStore = {
   async loadProject(pid) { return (cache.loads[pid] = await call('loadProject', pid)); },
   async loadAssignee(name) { return (cache.loads['@' + name] = await call('loadAssignee', name)); },
   async saveCard(pid, card) {
-    const { projectName, partOf, parts, ...rest } = card;
+    const { projectName, partOf, parts, unfiled, ...rest } = card;
+    if (rest.moveTo) delete cache.loads[rest.moveTo];
     touchCards(pid, cards => (cards.some(c => c.id === rest.id) ? cards.map(c => (c.id === rest.id ? { ...c, ...rest } : c)) : cards.concat({ ...rest })));
     return call('saveCard', pid, rest);
   },
@@ -1162,7 +1192,7 @@ function seed() {
   };
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 7, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 8, unseen: {},
   async weekChanges() { return []; },
   async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
@@ -1181,6 +1211,7 @@ const localStore = {
   async listProjects() {
     this.unseen = {};
     for (const p of db.projects) if (!p.archived) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
+    for (const c of db.cards[''] || []) if (c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
     return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) }));
   },
   peekProjects() { return null; },
@@ -1221,10 +1252,21 @@ const localStore = {
           parts: mine.length ? { open: mine.filter(x => x.status !== 'done').length, total: mine.length } : null });
       }
     }
-    const projects = db.projects.map(p => ({ id: p.id, name: p.name }));
+    for (const c of db.cards[''] || []) if (c.assignee === name) cards.push({ ...c, projectId: '', projectName: '', partOf: [], parts: null });
+    const projects = db.projects.filter(p => !p.archived).map(p => ({ id: p.id, name: p.name }));
     return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
   },
-  async saveCard(pid, { projectName, partOf, parts, ...card }) {
+  async saveCard(pid, { projectName, partOf, parts, unfiled, moveTo, ...card }) {
+    pid = pid || '';
+    if (!pid && moveTo && (db.cards[''] || []).some(c => c.id === card.id)) {
+      const from = db.cards[''], i = from.findIndex(c => c.id === card.id);
+      const moved = { ...from[i], ...card };
+      from.splice(i, 1);
+      (db.cards[moveTo] || (db.cards[moveTo] = [])).push(moved);
+      persist();
+      return { ...moved, projectId: moveTo };
+    }
+    if (!pid && !(db.cards[''] || []).some(c => c.id === card.id)) card.issuer = this.me.name;
     const list = db.cards[pid] || (db.cards[pid] = []);
     if (!card.id) card = { ...card, id: uid() };
     const i = list.findIndex(c => c.id === card.id), before = list[i];
@@ -1241,6 +1283,7 @@ const localStore = {
     return { ...card };
   },
   async deleteCard(pid, id) {
+    pid = pid || '';
     if ((db.cards[pid] || []).some(c => c.id === id && c.kind === 'documentation')) throw new Error('The Documentation card cannot be deleted.');
     db.cards[pid] = (db.cards[pid] || []).filter(c => c.id !== id);
     for (const c of db.cards[pid]) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
@@ -1546,7 +1589,7 @@ function openHistory({ name, onJump }) {
       const day = r.when.slice(0, 10);
       if (day !== lastDay) { lastDay = day; list.append(el('h3', { class: 'history-day', text: formatDate(day) })); }
       const card = r.card
-        ? (r.exists ? el('button', { class: 'link-button', type: 'button', text: r.card, 'aria-label': 'Open ' + r.card, onclick: () => { end(); onJump(r.projectId, r.cardId); } }) : el('b', { text: r.card + (r.action === 'Card deleted' ? '' : ' (deleted since)') }))
+        ? (r.exists && r.projectId ? el('button', { class: 'link-button', type: 'button', text: r.card, 'aria-label': 'Open ' + r.card, onclick: () => { end(); onJump(r.projectId, r.cardId); } }) : el('b', { text: r.card + (r.exists || r.action === 'Card deleted' ? '' : ' (deleted since)') }))
         : el('b', { text: r.project || 'Project' });
       list.append(el('div', { class: 'history-row' },
         el('span', { class: 'history-time', text: r.when.slice(11, 16) }),
@@ -1660,7 +1703,9 @@ function mountCanvas(root, source) {
     seenAllBtn.dataset.armed = ''; seenAllBtn.textContent = 'Mark all as seen';
     clearMarks(unseenCards()); toast('Marked as seen');
   });
-  unseenBtn.hidden = seenAllBtn.hidden = true;
+  const unfiledCards = () => [...cards.values()].filter(c => c.type === 'task' && !c.projectId);
+  const unfiledBtn = btn('', () => { const ids = unfiledCards().filter(isShown).map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unfiled-count', 'Show the tasks with no project yet');
+  unseenBtn.hidden = seenAllBtn.hidden = unfiledBtn.hidden = true;
   const privateChip = el('span', { class: 'private-badge', text: 'Private', title: 'Only you can see this project', hidden: true });
   const undoBtn = btn('Undo', () => commands.undo(), '', 'Undo the last change to the arrangement (Ctrl+Z)');
   const hideBtn = btn('Hide completed', () => {
@@ -1688,8 +1733,9 @@ function mountCanvas(root, source) {
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
         btn('Add task', () => commands.add('task'))) : null,
+      store.me.canCreate && byAssignee && store.api >= 8 ? btn('Add task', () => commands.capture(), 'btn-primary', 'Add a task for ' + source.name) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
-      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, hideBtn,
+      byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, unfiledBtn, hideBtn,
         store.api >= 5 && (store.me.admin || store.me.name === source.name)
           ? btn(store.me.name === source.name ? 'My history' : source.name + '’s history', () => openHistory({ name: source.name, onJump: jumpTo }), '', 'Open the history of changes') : null) : null,
       el('div', { class: 'topbar-group' }, selectBtn, selCount),
@@ -1805,7 +1851,7 @@ function mountCanvas(root, source) {
     }
     node.style.width = view.widths[card.id] ? view.widths[card.id] + 'px' : '';
     drawCard(node, card, { showProject: byAssignee, meName: store.me.name, onEdit: () => editCard(card.id), resizable: true, ...partInfo(card),
-      onProject: () => openProjectOf(card) });
+      onProject: card.projectId ? () => openProjectOf(card) : null });
     placeCard(card.id);
     node.hidden = !isShown(card);
     if (!node.hidden || !sizes.has(card.id)) sizes.set(card.id, { w: node.offsetWidth, h: node.offsetHeight });
@@ -1839,6 +1885,13 @@ function mountCanvas(root, source) {
     }
   }
   const requirements = () => [...cards.values()].filter(c => c.type === 'requirement');
+  const projectNameOf = pid => (projects.find(p => p.id === pid) || {}).name || '';
+  async function targetsIn(pid) {
+    const d = await store.loadProject(pid);
+    return [...d.cards.filter(c => c.type === 'requirement').map(r => ({ id: r.id, title: r.title, group: 'Requirements' })),
+      ...d.cards.filter(c => c.type === 'task').map(t => ({ id: t.id, title: t.title, group: 'Bigger tasks (this becomes a part of them)' }))];
+  }
+  const filing = { emptyLinks: 'Choose a project above to link this task inside it.', loadTargets: targetsIn };
   /* ---------- parts: a task linked to a bigger task is a part of it ---------- */
   const isTask = id => cards.has(id) && cards.get(id).type === 'task';
   const partsOfTask = id => [...cards.values()].filter(c => c.type === 'task' && (c.requirements || []).includes(id));
@@ -1900,6 +1953,9 @@ function mountCanvas(root, source) {
     unseenBtn.hidden = n === 0;
     unseenBtn.textContent = n + ' not yet seen';
     seenAllBtn.hidden = n === 0 || store.me.name !== source.name;
+    const u = unfiledCards().length;
+    unfiledBtn.hidden = u === 0;
+    unfiledBtn.textContent = u + ' with no project';
   }
   function clearMarks(list) {
     if (!list.length) return;
@@ -1916,8 +1972,10 @@ function mountCanvas(root, source) {
     const latest = Promise.resolve(marked).then(() => store.getCard(card.projectId, id)).catch(() => undefined);
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
-    const result = await cardEditor(card, false, { requirements: linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee, latest, extra,
-      project: byAssignee ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
+    const noProject = byAssignee && !card.projectId && store.api >= 8;
+    const result = await cardEditor(card, false, { requirements: noProject ? [] : linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee && !noProject, latest, extra,
+      ...(noProject ? { ...filing, projectChoice: { options: projects, value: '' } } : {}),
+      project: byAssignee && card.projectId ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
       const before = cards.get(id), next = { ...before, unseen: true };
@@ -1947,9 +2005,13 @@ function mountCanvas(root, source) {
     const saved = { ...result.card, projectId: card.projectId };
     if (card.kind) saved.kind = card.kind;
     if (card.projectName) saved.projectName = card.projectName;
+    const moveTo = noProject ? result.projectId || '' : '';
+    if (noProject && !moveTo) { delete result.changed.requirements; saved.requirements = []; }
+    if (moveTo) { saved.projectId = moveTo; saved.projectName = projectNameOf(moveTo); }
     const changedKeys = Object.keys(result.changed);
     const payload = store.api >= 2 ? { id, type: card.type, ...result.changed } : saved;
-    if (!changedKeys.length) {
+    if (moveTo) { payload.moveTo = moveTo; if (!('requirements' in payload)) payload.requirements = saved.requirements || []; }
+    if (!changedKeys.length && !moveTo) {
       if (result.base !== card) { cards.set(id, saved); renderCard(saved); syncParts(); syncLinks(); }
       return;
     }
@@ -1963,7 +2025,8 @@ function mountCanvas(root, source) {
     cards.set(id, saved);
     renderCard(saved); syncParts(); syncLinks(); if (byAssignee) showHide();
     const vanished = !isShown(saved) && isShown(card);
-    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : 'Card saved', undo);
+    commit(store.saveCard(card.projectId, payload), vanished ? 'Marked done and hidden. Find it in the history.' : moveTo ? 'Filed under ' + saved.projectName : 'Card saved', undo);
+    if (byAssignee) showUnseen();
   }
 
   /* ---------- selection ---------- */
@@ -2013,7 +2076,7 @@ function mountCanvas(root, source) {
     type: { label: 'type', options: CARD_TYPES, of: c => c.type },
     priority: { label: 'priority', options: [...PRIORITIES].reverse().concat({ id: '', label: 'No priority' }), of: c => c.priority || '', sort: byDue },
     deadline: { label: 'deadline', options: DEADLINE_BUCKETS, of: c => deadlineBucket(c), sort: byDue },
-    project: { label: 'project', options: projects.map(p => ({ id: p.id, label: p.name })), of: c => c.projectId },
+    project: { label: 'project', options: projects.map(p => ({ id: p.id, label: p.name })).concat({ id: '', label: 'No project yet' }), of: c => c.projectId || '' },
   });
   const commands = {
     async add(type) {
@@ -2035,6 +2098,27 @@ function mountCanvas(root, source) {
       queueSave();
       commit(store.saveCard(source.id, saved), labelOf(CARD_TYPES, saved.type) + ' added',
         () => { removeCard(saved.id); syncParts(); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0; });
+    },
+    async capture() {
+      const draft = {};
+      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      draft.type = 'task'; draft.assignee = source.name; draft.requirements = [];
+      const result = await cardEditor(draft, true, { requirements: [], ...filing, projectChoice: { options: projects, value: '' }, lockAssignee: true });
+      if (!result || !alive) return;
+      const pid = result.projectId || '';
+      const saved = { ...result.card, id: store.newId(), projectId: pid, projectName: projectNameOf(pid),
+        unseen: source.name === store.me.name ? '' : true, assignedAt: todayISO(), assignedBy: store.me.name || '' };
+      if (!pid) saved.requirements = [];
+      cards.set(saved.id, saved);
+      view.positions[saved.id] = freeSpot();
+      const node = renderCard(saved);
+      node.classList.add('entering');
+      node.addEventListener('animationend', () => node.classList.remove('entering'), { once: true });
+      syncParts(); showUnseen(); showHide();
+      empty.hidden = true;
+      queueSave();
+      commit(store.saveCard(pid, saved), pid ? 'Task added to ' + saved.projectName : 'Task added with no project yet',
+        () => { removeCard(saved.id); refreshSelection(); showUnseen(); empty.hidden = nodes.size > 0; });
     },
     group(key) {
       const g = groupings()[key];
@@ -2238,10 +2322,17 @@ function mountCanvas(root, source) {
     clear();
     if (!alive) return;
     if (data) { lastSync = Date.now(); showSync(); }
-    if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); } return; }
+    if (cached) { if (data && !pending && startEpoch === epoch && !gesture) { title.textContent = data.project.name; projects = data.projects || []; applyCards(data.cards); tryFocus(); } focusOnOpen = null; return; }
     if (!data) { nav.go('projects'); return; }
     show(data);
+    focusOnOpen = null;
   })();
+  function tryFocus() {
+    if (!focusOnOpen || byAssignee || focusOnOpen.projectId !== source.id || !cards.has(focusOnOpen.cardId)) return;
+    commands.select([focusOnOpen.cardId]);
+    flyTo(fitView(view.positions, [focusOnOpen.cardId]));
+    focusOnOpen = null;
+  }
   function show(data) {
     title.textContent = data.project.name;
     privateChip.hidden = !data.project.private;
@@ -2255,11 +2346,7 @@ function mountCanvas(root, source) {
     if (byAssignee && fresh && data.cards.length) { const l = stack(STATUSES.map(o => ({ label: o.label, cards: data.cards.filter(c => c.status === o.id).sort(byDue) })), true); Object.assign(view.positions, l.targets); for (const id of nodes.keys()) placeCard(id); setLabels(l.labels); view.camera = null; }
     Object.assign(cam, view.camera || fitView());
     applyCamera();
-    if (focusOnOpen && !byAssignee && focusOnOpen.projectId === source.id && cards.has(focusOnOpen.cardId)) {
-      commands.select([focusOnOpen.cardId]);
-      flyTo(fitView(view.positions, [focusOnOpen.cardId]));
-    }
-    focusOnOpen = null;
+    tryFocus();
     document.fonts?.ready.then(() => {
       if (!alive) return;
       for (const [id, node] of nodes) sizes.set(id, { w: node.offsetWidth, h: node.offsetHeight });
