@@ -7,6 +7,9 @@ import { mountCanvas } from './canvas.js';
 import { mountCompleted } from './completed.js';
 import { mountChanges } from './changes.js';
 import { closeLegend } from './legend.js';
+import { applyTheme, currentTheme } from './theme.js';
+
+applyTheme(currentTheme());
 
 // Lets :active pressed states work in iOS Safari.
 document.addEventListener('touchstart', () => {}, { passive: true });

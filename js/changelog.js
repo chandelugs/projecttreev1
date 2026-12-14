@@ -7,6 +7,8 @@
 export const SERVER_API = 9;
 
 export const CHANGELOG = [
+  { version: 40, date: '2026-12-14', items: [['Added', 'Appearance choice: light, dark, or match your device.']],
+    use: 'Choose it at the bottom of the Project Tree page. It is remembered on your browser and applies to every page.' },
   { version: 39, date: '2026-12-07', api: 9, items: [['Added', 'A task’s project can be changed after it is set, or taken back out to “No project yet”.'], ['Changed', 'On a person’s canvas, the edit dialog now shows and edits a task’s links.']],
     use: 'Change the Project in a task’s edit dialog on a personal page. Its links are chosen again in the new project; any parts stay behind, unlinked.' },
   { version: 38, date: '2026-12-07', api: 8, items: [['Added', '“Add task” on a person’s canvas, with or without a project.'], ['Added', 'Tasks with no project yet, visible only to the assignee, whoever added them and admins.'], ['Added', 'The Assigned line now says who assigned the task.']],

@@ -4,6 +4,7 @@ import { el, toast, loaderAfter, confirmDialog, projectEditor, run } from './ui.
 import { nav } from './nav.js';
 import { toggleLegend } from './legend.js';
 import { versionText, openChangelog } from './about.js';
+import { THEMES, currentTheme, setTheme } from './theme.js';
 
 // The Sheet may hand a tick box back as true or as the text "true".
 const flag = v => v === true || String(v).toLowerCase() === 'true';
@@ -60,6 +61,9 @@ export function mountProjects(root) {
     }
   }
   showPeople();
+  const themeSelect = el('select', { class: 'btn', id: 'theme-choice' }, ...THEMES.map(t => el('option', { value: t.id, text: t.label })));
+  themeSelect.value = currentTheme();
+  themeSelect.addEventListener('change', () => setTheme(themeSelect.value));
   const inner = el('div', { class: 'projects-inner' });
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
@@ -72,7 +76,8 @@ export function mountProjects(root) {
         el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }),
           el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null,
       el('footer', { class: 'page-foot' }, el('span', { class: 'version', text: versionText }),
-        el('button', { class: 'btn', type: 'button', text: 'Changelog', 'aria-label': 'Open the changelog', onclick: () => openChangelog() })));
+        el('button', { class: 'btn', type: 'button', text: 'Changelog', 'aria-label': 'Open the changelog', onclick: () => openChangelog() }),
+        el('span', { class: 'spacer' }), el('label', { class: 'version', for: 'theme-choice', text: 'Appearance' }), themeSelect));
   root.replaceChildren(screen);
   let current = [];
 

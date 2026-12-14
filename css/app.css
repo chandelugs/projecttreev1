@@ -217,6 +217,7 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 @media (prefers-reduced-motion: reduce) { .legend-panel { transition: none; } }
 
 /* Version and changelog */
+.page-foot .spacer { flex: 1; }
 .page-foot { display: flex; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
 .version { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .version-link { pointer-events: auto; border: 0; background: none; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

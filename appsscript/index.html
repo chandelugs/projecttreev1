@@ -224,6 +224,7 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 @media (prefers-reduced-motion: reduce) { .legend-panel { transition: none; } }
 
 /* Version and changelog */
+.page-foot .spacer { flex: 1; }
 .page-foot { display: flex; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
 .version { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .version-link { pointer-events: auto; border: 0; background: none; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
@@ -519,6 +520,8 @@ const __changelog = (() => {
 const SERVER_API = 9;
 
 const CHANGELOG = [
+  { version: 40, date: '2026-12-14', items: [['Added', 'Appearance choice: light, dark, or match your device.']],
+    use: 'Choose it at the bottom of the Project Tree page. It is remembered on your browser and applies to every page.' },
   { version: 39, date: '2026-12-07', api: 9, items: [['Added', 'A task’s project can be changed after it is set, or taken back out to “No project yet”.'], ['Changed', 'On a person’s canvas, the edit dialog now shows and edits a task’s links.']],
     use: 'Change the Project in a task’s edit dialog on a personal page. Its links are chosen again in the new project; any parts stay behind, unlinked.' },
   { version: 38, date: '2026-12-07', api: 8, items: [['Added', '“Add task” on a person’s canvas, with or without a project.'], ['Added', 'Tasks with no project yet, visible only to the assignee, whoever added them and admins.'], ['Added', 'The Assigned line now says who assigned the task.']],
@@ -601,6 +604,28 @@ const CHANGELOG = [
 const VERSION = CHANGELOG[0].version;
 
 return { SERVER_API, CHANGELOG, VERSION };
+})();
+const __theme = (() => {
+const KEY = 'projecttree.theme';
+const THEMES = [
+  { id: 'auto', label: 'Match my device' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+];
+function currentTheme() {
+  try { const v = localStorage.getItem(KEY); if (v === 'light' || v === 'dark') return v; } catch {}
+  return 'auto';
+}
+function applyTheme(value) {
+  const root = document.documentElement;
+  if (value === 'light' || value === 'dark') root.dataset.theme = value; else delete root.dataset.theme;
+}
+function setTheme(value) {
+  try { if (value === 'light' || value === 'dark') localStorage.setItem(KEY, value); else localStorage.removeItem(KEY); } catch {}
+  applyTheme(value);
+}
+
+return { THEMES, currentTheme, applyTheme, setTheme };
 })();
 const __nav = (() => {
 const framed = typeof google !== 'undefined' && !!(google.script && google.script.run);
@@ -1357,6 +1382,7 @@ const { el, toast, loaderAfter, confirmDialog, projectEditor, run } = __ui;
 const { nav } = __nav;
 const { toggleLegend } = __legend;
 const { versionText, openChangelog } = __about;
+const { THEMES, currentTheme, setTheme } = __theme;
 const flag = v => v === true || String(v).toLowerCase() === 'true';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let showArchive = false, query = '';
@@ -1406,6 +1432,9 @@ function mountProjects(root) {
     }
   }
   showPeople();
+  const themeSelect = el('select', { class: 'btn', id: 'theme-choice' }, ...THEMES.map(t => el('option', { value: t.id, text: t.label })));
+  themeSelect.value = currentTheme();
+  themeSelect.addEventListener('change', () => setTheme(themeSelect.value));
   const inner = el('div', { class: 'projects-inner' });
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
@@ -1418,7 +1447,8 @@ function mountProjects(root) {
         el('div', { class: 'people' }, el('button', { class: 'btn', type: 'button', text: 'Completed tasks', onclick: () => nav.go('completed') }),
           el('button', { class: 'btn', type: 'button', text: 'Weekly changes', onclick: () => nav.go('changes') }))) : null,
       el('footer', { class: 'page-foot' }, el('span', { class: 'version', text: versionText }),
-        el('button', { class: 'btn', type: 'button', text: 'Changelog', 'aria-label': 'Open the changelog', onclick: () => openChangelog() })));
+        el('button', { class: 'btn', type: 'button', text: 'Changelog', 'aria-label': 'Open the changelog', onclick: () => openChangelog() }),
+        el('span', { class: 'spacer' }), el('label', { class: 'version', for: 'theme-choice', text: 'Appearance' }), themeSelect));
   root.replaceChildren(screen);
   let current = [];
 
@@ -2597,6 +2627,9 @@ const { mountCanvas } = __canvas;
 const { mountCompleted } = __completed;
 const { mountChanges } = __changes;
 const { closeLegend } = __legend;
+const { applyTheme, currentTheme } = __theme;
+applyTheme(currentTheme());
+
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 const app = document.getElementById('app');
