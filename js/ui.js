@@ -1,4 +1,4 @@
-import { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation } from './schema.js';
+import { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation, todayISO, addDays } from './schema.js';
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -145,6 +145,54 @@ export function projectEditor(project, api = 0) {
   });
 }
 
+// A calendar for a typed DD/MM/YYYY box. The box stays the source of truth, so the format is the
+// same on every device; the calendar only fills it in. Returns the nodes to put under the label.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function datePicker(input) {
+  const panel = el('div', { class: 'calendar', hidden: true });
+  const toggle = el('button', { class: 'btn calendar-toggle', type: 'button', text: 'Calendar', 'aria-label': 'Choose the date from a calendar', 'aria-expanded': 'false' });
+  const row = el('div', { class: 'date-row' }, input, toggle);
+  let month = '';
+  const close = () => { panel.hidden = true; toggle.setAttribute('aria-expanded', 'false'); };
+  const pick = iso => {
+    input.value = formatDate(iso);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    close(); input.focus();
+  };
+  function draw() {
+    const [y, m] = month.split('-').map(Number), chosen = parseDate(input.value) || '', today = todayISO();
+    const first = `${month}-01`, lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate();
+    const step = n => () => { const d = new Date(y, m - 1 + n, 1); month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; draw(); };
+    const grid = el('div', { class: 'calendar-grid' }, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => el('span', { class: 'calendar-head', text: d })));
+    for (let i = 0; i < lead; i++) grid.append(el('span', {}));
+    for (let d = 1; d <= days; d++) {
+      const iso = addDays(first, d - 1);
+      const b = el('button', { class: 'calendar-day' + (iso === today ? ' today' : '') + (iso === chosen ? ' chosen' : ''), type: 'button', text: String(d), 'aria-label': formatDate(iso), onclick: () => pick(iso) });
+      if (iso === chosen) b.setAttribute('aria-pressed', 'true');
+      grid.append(b);
+    }
+    panel.replaceChildren(
+      el('div', { class: 'calendar-bar' },
+        el('button', { class: 'btn btn-quiet', type: 'button', text: '←', 'aria-label': 'Previous month', onclick: step(-1) }),
+        el('span', { class: 'calendar-month', text: `${MONTHS[m - 1]} ${y}` }),
+        el('button', { class: 'btn btn-quiet', type: 'button', text: '→', 'aria-label': 'Next month', onclick: step(1) })),
+      grid,
+      el('div', { class: 'calendar-bar' },
+        el('button', { class: 'btn btn-quiet', type: 'button', text: 'Today', onclick: () => pick(today) }),
+        el('button', { class: 'btn btn-quiet', type: 'button', text: 'No date', onclick: () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); close(); input.focus(); } })));
+  }
+  toggle.addEventListener('click', () => {
+    if (!panel.hidden) return close();
+    month = (parseDate(input.value) || todayISO()).slice(0, 7);
+    draw();
+    panel.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+    (panel.querySelector('.chosen') || panel.querySelector('.today') || panel.querySelector('.calendar-day')).focus();
+  });
+  // Esc closes the calendar only, not the whole dialog.
+  for (const node of [row, panel]) node.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { e.stopPropagation(); close(); toggle.focus(); } });
+  return [row, panel];
+}
+
 // Card form built from FIELDS. ctx.requirements lists what a task can link to: requirements and
 // bigger tasks, each { id, title, group };
 // ctx.lockAssignee fixes the assignee; ctx.canDelete === false hides the Delete button; ctx.hideLinks leaves links untouched.
@@ -254,7 +302,8 @@ export function cardEditor(card, isNew, ctx = {}) {
           readers[f.id] = () => input.value.trim();
         }
         if (f.id === 'title') titleInput = input;
-        wrap.append(el('label', { for: id, text: f.label }), input);
+        if (f.kind === 'date') wrap.append(el('label', { for: id, text: f.label }), ...datePicker(input));
+        else wrap.append(el('label', { for: id, text: f.label }), input);
       }
       setters[f.id](card[f.id]);
       grid.append(wrap);

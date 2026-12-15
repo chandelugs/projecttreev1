@@ -273,6 +273,23 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 .link-button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 .link-button:hover { text-decoration-thickness: 2px; }
 
+/* Date field with a calendar */
+.date-row { display: flex; gap: 6px; }
+.date-row input { flex: 1; }
+.calendar-toggle { min-height: 40px; padding: 0 10px; font-size: 13px; }
+.calendar { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.calendar-bar { display: flex; align-items: center; justify-content: space-between; }
+.calendar-bar .btn { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.calendar-month { font-weight: 600; font-size: 14px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.calendar-head { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 0; }
+.calendar-day { min-height: 30px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 120ms ease-out; }
+.calendar-day:hover { border-color: var(--muted); }
+.calendar-day:active { transform: scale(.94); }
+.calendar-day.today { border-color: var(--accent); font-weight: 700; }
+.calendar-day.chosen { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .calendar-day { transition: none; } .calendar-day:active { transform: none; } }
+
 /* Toast */
 .toast {
   position: fixed; z-index: 30; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 68px);
@@ -520,6 +537,8 @@ const __changelog = (() => {
 const SERVER_API = 9;
 
 const CHANGELOG = [
+  { version: 41, date: '2026-12-15', items: [['Added', 'A calendar beside the Due date box.']],
+    use: 'Press Calendar to pick a day, or keep typing the date as DD/MM/YYYY. Both work.' },
   { version: 40, date: '2026-12-14', items: [['Added', 'Appearance choice: light, dark, or match your device.']],
     use: 'Choose it at the bottom of the Project Tree page. It is remembered on your browser and applies to every page.' },
   { version: 39, date: '2026-12-07', api: 9, items: [['Added', 'A task’s project can be changed after it is set, or taken back out to “No project yet”.'], ['Changed', 'On a person’s canvas, the edit dialog now shows and edits a task’s links.']],
@@ -641,7 +660,7 @@ const nav = {
 return { nav };
 })();
 const __ui = (() => {
-const { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation } = __schema;
+const { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation, todayISO, addDays } = __schema;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function el(tag, props = {}, ...children) {
@@ -778,6 +797,51 @@ function projectEditor(project, api = 0) {
   });
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function datePicker(input) {
+  const panel = el('div', { class: 'calendar', hidden: true });
+  const toggle = el('button', { class: 'btn calendar-toggle', type: 'button', text: 'Calendar', 'aria-label': 'Choose the date from a calendar', 'aria-expanded': 'false' });
+  const row = el('div', { class: 'date-row' }, input, toggle);
+  let month = '';
+  const close = () => { panel.hidden = true; toggle.setAttribute('aria-expanded', 'false'); };
+  const pick = iso => {
+    input.value = formatDate(iso);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    close(); input.focus();
+  };
+  function draw() {
+    const [y, m] = month.split('-').map(Number), chosen = parseDate(input.value) || '', today = todayISO();
+    const first = `${month}-01`, lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate();
+    const step = n => () => { const d = new Date(y, m - 1 + n, 1); month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; draw(); };
+    const grid = el('div', { class: 'calendar-grid' }, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => el('span', { class: 'calendar-head', text: d })));
+    for (let i = 0; i < lead; i++) grid.append(el('span', {}));
+    for (let d = 1; d <= days; d++) {
+      const iso = addDays(first, d - 1);
+      const b = el('button', { class: 'calendar-day' + (iso === today ? ' today' : '') + (iso === chosen ? ' chosen' : ''), type: 'button', text: String(d), 'aria-label': formatDate(iso), onclick: () => pick(iso) });
+      if (iso === chosen) b.setAttribute('aria-pressed', 'true');
+      grid.append(b);
+    }
+    panel.replaceChildren(
+      el('div', { class: 'calendar-bar' },
+        el('button', { class: 'btn btn-quiet', type: 'button', text: '←', 'aria-label': 'Previous month', onclick: step(-1) }),
+        el('span', { class: 'calendar-month', text: `${MONTHS[m - 1]} ${y}` }),
+        el('button', { class: 'btn btn-quiet', type: 'button', text: '→', 'aria-label': 'Next month', onclick: step(1) })),
+      grid,
+      el('div', { class: 'calendar-bar' },
+        el('button', { class: 'btn btn-quiet', type: 'button', text: 'Today', onclick: () => pick(today) }),
+        el('button', { class: 'btn btn-quiet', type: 'button', text: 'No date', onclick: () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); close(); input.focus(); } })));
+  }
+  toggle.addEventListener('click', () => {
+    if (!panel.hidden) return close();
+    month = (parseDate(input.value) || todayISO()).slice(0, 7);
+    draw();
+    panel.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+    (panel.querySelector('.chosen') || panel.querySelector('.today') || panel.querySelector('.calendar-day')).focus();
+  });
+  for (const node of [row, panel]) node.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { e.stopPropagation(); close(); toggle.focus(); } });
+  return [row, panel];
+}
+
 function cardEditor(card, isNew, ctx = {}) {
   return new Promise(resolve => {
     let base = card, closed = false;
@@ -876,7 +940,8 @@ function cardEditor(card, isNew, ctx = {}) {
           readers[f.id] = () => input.value.trim();
         }
         if (f.id === 'title') titleInput = input;
-        wrap.append(el('label', { for: id, text: f.label }), input);
+        if (f.kind === 'date') wrap.append(el('label', { for: id, text: f.label }), ...datePicker(input));
+        else wrap.append(el('label', { for: id, text: f.label }), input);
       }
       setters[f.id](card[f.id]);
       grid.append(wrap);
