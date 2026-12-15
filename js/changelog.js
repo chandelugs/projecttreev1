@@ -7,6 +7,8 @@
 export const SERVER_API = 9;
 
 export const CHANGELOG = [
+  { version: 42, date: '2026-12-15', items: [['Fixed', 'The Due date calendar’s Sunday column spilled outside its box.']],
+    use: 'No change in use.' },
   { version: 41, date: '2026-12-15', items: [['Added', 'A calendar beside the Due date box.']],
     use: 'Press Calendar to pick a day, or keep typing the date as DD/MM/YYYY. Both work.' },
   { version: 40, date: '2026-12-14', items: [['Added', 'Appearance choice: light, dark, or match your device.']],

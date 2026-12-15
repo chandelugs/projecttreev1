@@ -274,9 +274,9 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 .calendar-bar { display: flex; align-items: center; justify-content: space-between; }
 .calendar-bar .btn { min-height: 30px; padding: 0 10px; font-size: 13px; }
 .calendar-month { font-weight: 600; font-size: 14px; }
-.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .calendar-head { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 0; }
-.calendar-day { min-height: 30px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 120ms ease-out; }
+.calendar-day { min-height: 30px; min-width: 0; width: 100%; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 120ms ease-out; }
 .calendar-day:hover { border-color: var(--muted); }
 .calendar-day:active { transform: scale(.94); }
 .calendar-day.today { border-color: var(--accent); font-weight: 700; }
