@@ -271,7 +271,8 @@ function boot() {
   const projects = table_('Projects').rows.filter(function (p) { return canSee_(me, p); }).map(function (p) {
     // Every project detail in the Sheet is passed through, so new details need no change here.
     const out = {};
-    Object.keys(p).forEach(function (k) { if (['_row', 'createdAt', 'createdBy', 'privateTo'].indexOf(k) < 0) out[k] = p[k]; });
+    Object.keys(p).forEach(function (k) { if (['_row', 'createdAt', 'createdBy', 'privateTo', 'layout'].indexOf(k) < 0) out[k] = p[k]; });
+    out.template = bool_(p.template);
     out.archived = archived_(p);
     out.private = !!p.privateTo;
     out.summary = summarise_(cards.filter(function (c) { return c.projectId === p.id; }), today);
@@ -279,27 +280,31 @@ function boot() {
   });
   // How many tasks each person has been given but has not yet seen (active projects only).
   const active = {}, unseen = {};
-  projects.forEach(function (p) { if (!p.archived) active[p.id] = true; });
+  projects.forEach(function (p) { if (!p.archived && !p.template) active[p.id] = true; });
   cards.forEach(function (c) {
     if (c.type !== 'task' || !c.assignee || !bool_(c.unseen)) return;
     if (c.projectId ? active[c.projectId] : seesUnfiled_(me, c)) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 9 };
+  return { me: me, projects: projects, unseen: unseen, api: 10 };
 }
 
-function createProject(name, isPrivate) {
+// templateId: start the new project with a copy of that template's cards.
+// asTemplate: the new project is itself a template (kept out of the normal list and personal pages).
+function createProject(name, isPrivate, templateId, asTemplate) {
   const me = me_();
   need_(me.admin, 'Only an admin can create projects.');
   name = String(name || '').trim();
   need_(name, 'Give the project a name.');
   return locked_(function () {
-    const p = { id: Utilities.getUuid().slice(0, 8), name: name, createdAt: new Date(), createdBy: me.email, privateTo: isPrivate ? me.email : '' };
+    const source = templateId ? template_(me, templateId) : null;
+    const p = { id: Utilities.getUuid().slice(0, 8), name: name, createdAt: new Date(), createdBy: me.email, privateTo: isPrivate ? me.email : '', template: asTemplate ? true : '' };
     write_(table_('Projects'), p);
     const doc = documentationCard_(p.id, me);
     write_(table_('Cards'), doc);
     log_(me, [{ projectId: p.id, project: p.name, action: 'Project created' },
       { projectId: p.id, project: p.name, cardId: doc.id, card: doc.title, action: 'Card added', to: 'documentation · To do' }]);
-    return { id: p.id, name: p.name, private: !!p.privateTo };
+    if (source) copyCards_(me, source, p);
+    return { id: p.id, name: p.name, private: !!p.privateTo, template: !!asTemplate };
   });
 }
 
@@ -371,6 +376,85 @@ function project_(me, pid) {
   return p;
 }
 
+/* ---------- templates ---------- */
+// A template is an ordinary project marked template = TRUE. Its cards are copied into another
+// project on request. A copy keeps titles, types, notes, links and how the cards are linked
+// to each other. It never copies status, assignee, dates or "not yet seen" marks: assigning is
+// a deliberate act. The template's Documentation card is not copied; anything linked to it is
+// linked to the target project's own Documentation card.
+function template_(me, id) {
+  const p = project_(me, id);
+  need_(bool_(p.template), 'That is not a template.');
+  return p;
+}
+function copyCards_(me, source, target) {
+  const t = table_('Cards');
+  const from = t.rows.filter(function (r) { return r.projectId === source.id; });
+  const targetDoc = t.rows.filter(function (r) { return r.projectId === target.id && r.kind === 'documentation'; })[0];
+  const map = {};
+  from.forEach(function (r) { map[r.id] = r.kind === 'documentation' ? (targetDoc ? targetDoc.id : '') : Utilities.getUuid().slice(0, 8); });
+  ['kind', 'links', 'notes', 'fromTemplate', 'issuer'].forEach(function (k) { if (t.headers.indexOf(k) < 0) { t.headers.push(k); t.sh.getRange(1, t.headers.length).setValue(k); } });
+  const now = new Date(), rows = [];
+  from.forEach(function (r) {
+    if (r.kind === 'documentation') return;
+    const o = { id: map[r.id], projectId: target.id, type: r.type, title: r.title, status: 'todo', notes: r.notes || '', links: r.links || '',
+      requirements: String(r.requirements || '').split(',').map(function (x) { return map[x] || ''; }).filter(String).join(','),
+      fromTemplate: source.id, issuer: me.email, updatedAt: now, updatedBy: me.email };
+    rows.push(t.headers.map(function (h) { return o[h] === undefined ? '' : safe_(o[h]); }));
+  });
+  if (rows.length) t.sh.getRange(t.sh.getLastRow() + 1, 1, rows.length, t.headers.length).setValues(rows);
+  // Arrangement: the person applying the template sees its cards the way they arranged them on the
+  // template, and that arrangement becomes the project's default for everyone else. When adding
+  // to a project that already has cards, the block is placed to the right of what is there.
+  const mine = view_(me, source.id).positions || {}, existing = view_(me, target.id);
+  let layout = {};
+  try { layout = JSON.parse(target.layout || '{}'); } catch (e) {}
+  let minX = Infinity, maxX = -Infinity;
+  Object.keys(mine).forEach(function (id) { if (map[id]) minX = Math.min(minX, mine[id].x); });
+  Object.keys(existing.positions || {}).forEach(function (id) { maxX = Math.max(maxX, existing.positions[id].x); });
+  Object.keys(layout).forEach(function (id) { maxX = Math.max(maxX, layout[id].x); });
+  const dx = maxX === -Infinity || minX === Infinity ? 0 : maxX + 420 - minX;
+  from.forEach(function (r) {
+    if (!mine[r.id] || !map[r.id]) return;
+    // The Documentation card is not copied, but in a project nobody has arranged yet it takes
+    // the place it had on the template, so the block does not land on it.
+    if (r.kind === 'documentation') { if (dx || layout[map[r.id]]) return; }
+    layout[map[r.id]] = { x: Math.round(mine[r.id].x + dx), y: Math.round(mine[r.id].y) };
+  });
+  const pt = table_('Projects'), row = pt.rows.filter(function (r) { return r.id === target.id; })[0];
+  if (row) setCell_(pt, row._row, 'layout', JSON.stringify(layout));
+  log_(me, [{ projectId: target.id, project: target.name, action: 'Template applied', to: source.name + ' · ' + rows.length + ' card' + (rows.length === 1 ? '' : 's') }]);
+  return rows.length;
+}
+
+// Adds a template's cards to an existing project.
+function applyTemplate(pid, templateId) {
+  const me = me_();
+  need_(me.canCreate, 'You do not have permission to add cards. Ask an admin.');
+  return locked_(function () {
+    const target = project_(me, pid), source = template_(me, templateId);
+    need_(target.id !== source.id, 'A template cannot be added to itself.');
+    return { added: copyCards_(me, source, target), template: source.name };
+  });
+}
+
+// Makes a new template from an existing project's cards.
+function saveAsTemplate(pid, name) {
+  const me = me_();
+  need_(me.admin, 'Only an admin can create templates.');
+  name = String(name || '').trim();
+  need_(name, 'Give the template a name.');
+  return locked_(function () {
+    const source = project_(me, pid);
+    const p = { id: Utilities.getUuid().slice(0, 8), name: name, createdAt: new Date(), createdBy: me.email, privateTo: '', template: true };
+    write_(table_('Projects'), p);
+    write_(table_('Cards'), documentationCard_(p.id, me));
+    log_(me, [{ projectId: p.id, project: p.name, action: 'Project created', to: 'template, from ' + source.name }]);
+    const added = copyCards_(me, source, p);
+    return { id: p.id, name: p.name, added: added };
+  });
+}
+
 /* ---------- tasks with no project yet ---------- */
 // A task can be captured before it belongs to any project: its projectId is empty. Until it is
 // filed into a project it is visible only to its assignee, to whoever issued it, and to admins.
@@ -399,6 +483,7 @@ function updateProject(id, patch) {
         if (was !== !!p.privateTo) changes.push({ projectId: p.id, project: oldName, action: 'Project changed', field: k, from: was ? 'Yes' : 'No', to: p.privateTo ? 'Yes' : 'No' });
         return;
       }
+      if (k === 'template' || k === 'layout') return;
       const tick = k === 'archived' || k === 'critical';
       const before = show_(k, tick ? bool_(p[k]) : p[k]);
       p[k] = tick ? !!patch[k] : String(patch[k]).trim();
@@ -440,7 +525,9 @@ function loadProject(pid) {
   const me = me_();
   const p = project_(me, pid);
   const cards = table_('Cards').rows.filter(function (r) { return r.projectId === pid; }).map(toCard_);
-  return { project: { id: p.id, name: p.name, private: !!p.privateTo }, cards: cards, view: view_(me, pid) };
+  let layout = {};
+  try { layout = JSON.parse(p.layout || '{}'); } catch (e) {}
+  return { project: { id: p.id, name: p.name, private: !!p.privateTo, template: bool_(p.template), layout: layout }, cards: cards, view: view_(me, pid) };
 }
 
 function view_(me, key) {
@@ -454,7 +541,7 @@ function view_(me, key) {
 function loadAssignee(name) {
   const me = me_();
   name = String(name || '');
-  const projects = table_('Projects').rows.filter(function (p) { return !archived_(p) && canSee_(me, p); }).map(function (p) { return { id: p.id, name: p.name }; });
+  const projects = table_('Projects').rows.filter(function (p) { return !archived_(p) && !bool_(p.template) && canSee_(me, p); }).map(function (p) { return { id: p.id, name: p.name }; });
   const names = {};
   projects.forEach(function (p) { names[p.id] = p.name; });
   // A task linked to a bigger task is a part of it. The person's canvas does not load the other
@@ -589,7 +676,7 @@ function completedTasks() {
   const me = me_();
   need_(me.admin, 'Only an admin can see completed tasks.');
   const names = {};
-  table_('Projects').rows.forEach(function (p) { if (canSee_(me, p)) names[p.id] = p.name; });
+  table_('Projects').rows.forEach(function (p) { if (canSee_(me, p) && !bool_(p.template)) names[p.id] = p.name; });
   return table_('Cards').rows
     .filter(function (r) { return r.type === 'task' && r.status === 'done' && (!r.projectId || names[r.projectId]); })
     .map(function (r) {

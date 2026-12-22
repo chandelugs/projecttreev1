@@ -4,7 +4,7 @@ import { formatDate, todayISO, weekOf, addDays } from './schema.js';
 import { el, loaderAfter, textDialog, run } from './ui.js';
 import { nav } from './nav.js';
 
-const SECTIONS = ['Added', 'Completed', 'Flagged', 'Status changed', 'Reassigned', 'Deadline moved', 'Priority changed', 'Deleted', 'Project'];
+const SECTIONS = ['Added', 'Completed', 'Flagged', 'Status changed', 'Reassigned', 'Deadline moved', 'Deleted', 'Project'];
 const or = (v, fallback) => v || fallback;
 
 // Log rows -> [{ project, sections: [{ label, lines }] }]. A field changed several times in the
@@ -19,7 +19,7 @@ export function digest(rows) {
     if (r.cardId && r.card) p.titles.set(r.cardId, r.card);
     if (r.action === 'Card added') p.added.set(r.cardId, r.to);
     else if (r.action === 'Card deleted') p.deleted.set(r.cardId, r.card);
-    else if (r.action === 'Card changed' && ['Status', 'Assignee', 'Due date', 'Priority'].includes(r.field)) {
+    else if (r.action === 'Card changed' && ['Status', 'Assignee', 'Due date'].includes(r.field)) {
       const k = r.cardId + '|' + r.field, prev = p.net.get(k);
       p.net.set(k, { cardId: r.cardId, field: r.field, from: prev ? prev.from : r.from, to: r.to });
     } else if (r.action === 'Project created') p.events.push('Project created');
@@ -42,7 +42,6 @@ export function digest(rows) {
       else if (n.field === 'Status') lines['Status changed'].push(change);
       else if (n.field === 'Assignee') lines.Reassigned.push(`${title(n.cardId)}: ${or(n.from, 'Unassigned')} → ${or(n.to, 'Unassigned')}`);
       else if (n.field === 'Due date') lines['Deadline moved'].push(change);
-      else lines['Priority changed'].push(change);
     }
     for (const t of p.deleted.values()) lines.Deleted.push(t);
     lines.Project = p.events;

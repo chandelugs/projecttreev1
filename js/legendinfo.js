@@ -36,8 +36,6 @@ export const LEGEND = [
       card: task({ title: 'Reply to tannery quote', assignee: 'Alexis', due: todayISO() }) },
     { term: 'Due soon', caption: 'Due within two working days. Weekends are not counted, so a Monday deadline shows from the Thursday before. Outlined label.', covers: ['mark:due-soon'],
       card: task({ title: 'Check clasp samples', assignee: 'Ronan', due: nextWorkingDay() }) },
-    { term: 'High priority', caption: 'Shown in bold. Low and Medium are shown in plain text.', covers: ['mark:high-priority'],
-      card: task({ title: 'Confirm clasp tolerance', assignee: 'Reynard', priority: 'high' }) },
     { term: 'Not yet seen', caption: 'Given to someone who has not opened it yet. Only that person can clear it, by opening or changing the task. They see “New for you”. The Assigned line says when it was given and by whom.', covers: ['mark:not-yet-seen', 'mark:assigned-date'],
       card: task({ title: 'Photograph samples', assignee: 'Jie Lin', unseen: true, assignedAt: todayISO(), assignedBy: 'Chan Leong' }) },
     { term: 'Notes', caption: 'Shown in full under the card details.', covers: ['mark:notes'],
@@ -64,6 +62,7 @@ export const LEGEND = [
   { group: 'On the Project Tree page', entries: [
     { term: 'Critical', caption: 'Marked by an admin and listed first.', covers: ['sample:critical'], sample: 'critical' },
     { term: 'Private', caption: 'Visible only to the admin who made it private. Nobody else sees the project, its cards, or its changes.', covers: ['sample:private'], sample: 'private' },
+    { term: 'Template', caption: 'A project kept as a pattern. Its cards can be copied into new or existing projects. Templates are listed apart from real projects.', covers: ['sample:template'], sample: 'template' },
     { term: 'Red outline', caption: 'The project has no tasks, or every task is Done.', covers: ['sample:idle'], sample: 'idle' },
   ] },
 ];

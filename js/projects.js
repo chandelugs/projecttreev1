@@ -26,7 +26,17 @@ export function mountProjects(root) {
   // Private: only offered when the server can enforce it.
   const privateBox = el('input', { type: 'checkbox', id: 'new-project-private' });
   const privateOpt = store.api >= 7 ? el('label', { class: 'check-inline', for: 'new-project-private' }, privateBox, 'Private: only I can see it') : null;
-  const form = el('form', { class: 'new-project' }, input, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }), privateOpt);
+  // Start from: copies a template's cards into the new project. Offered once a template exists.
+  const canTemplate = store.api >= 10;
+  const startSelect = el('select', { class: 'btn', id: 'new-project-template', 'aria-label': 'Start the project from', hidden: true });
+  const form = el('form', { class: 'new-project' }, input, startSelect, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Create project' }), privateOpt);
+  // Templates: projects kept as patterns. Listed apart, for admins.
+  const templateInput = el('input', { class: 'text-input', id: 'new-template-name', type: 'text', placeholder: 'Name a new template', 'aria-label': 'New template name', autocomplete: 'off' });
+  const templateForm = el('form', { class: 'new-project' }, templateInput, el('button', { class: 'btn', type: 'submit', text: 'Create template' }));
+  const templateList = el('ul', { class: 'project-list', id: 'template-projects' });
+  const templateSection = admin && canTemplate ? el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Templates' }),
+    el('p', { class: 'lede', text: 'A template is a project you edit like any other. Its cards can be copied into a new project, or added to an existing one from inside that project.' }),
+    templateForm, templateList) : null;
   // Filters the lists by project title as you type.
   const search = el('input', { class: 'search-input', id: 'project-search', type: 'search', placeholder: 'Search projects by title or ID', 'aria-label': 'Search projects by title or ID', autocomplete: 'off' });
   search.value = query;
@@ -70,6 +80,7 @@ export function mountProjects(root) {
       el('header', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
         el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() })),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
+      templateSection,
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
         people),
       admin ? el('section', {}, el('h2', { class: 'section-title', text: 'Admin only' }),
@@ -87,18 +98,19 @@ export function mountProjects(root) {
     // Health at a glance, read from card deadlines and priorities.
     const health = el('span', { class: 'project-health' });
     if (s.overdue) health.append(el('span', { class: 'overdue', text: s.overdue + ' overdue' }), ' · ');
-    health.append(`${s.highOpen} high priority open`, s.nextDue ? ' · next due ' + formatDate(s.nextDue) : '');
+    if (!p.template) health.append(s.nextDue ? 'Next due ' + formatDate(s.nextDue) : (s.overdue ? '' : 'No deadlines ahead'));
     // Outlined in red when nothing is left to do: no tasks at all, or every task is done.
     // (openTasks is missing only if the server is on an older version; then fall back to "no tasks".)
     const idle = s.openTasks === undefined ? !(s.task > 0) : s.openTasks === 0;
-    const open = el('button', { class: 'project-open' + (!p.archived && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
+    const open = el('button', { class: 'project-open' + (!p.archived && !p.template && idle ? ' no-tasks' : ''), type: 'button', onclick: () => nav.go('p-' + p.id) },
       el('span', { class: 'project-name' }, flag(p.critical) && !p.archived ? el('span', { class: 'critical-badge', text: 'Critical' }) : null,
-        p.private ? el('span', { class: 'private-badge', text: 'Private' }) : null, p.name),
+        p.private ? el('span', { class: 'private-badge', text: 'Private' }) : null,
+        p.template ? el('span', { class: 'private-badge', text: 'Template' }) : null, p.name),
       [p.notionId, p.category, p.owner].some(Boolean) ? el('span', { class: 'project-id', text: [p.notionId, p.category, p.owner].filter(Boolean).join(' · ') }) : null,
       p.description ? el('span', { class: 'project-desc', text: p.description }) : null,
       el('span', { class: 'project-meta', text: meta }), health);
     const actions = [];
-    if (admin && !p.archived) {
+    if (admin && !p.archived && !p.template) {
       const on = flag(p.critical);
       const toggle = el('button', { class: 'btn btn-quiet critical-toggle', type: 'button', text: 'Critical', 'aria-label': (on ? 'Remove critical mark from ' : 'Mark as critical: ') + p.name,
         onclick: () => change(p, { critical: !on }, on ? 'No longer critical' : 'Marked critical') });
@@ -116,7 +128,15 @@ export function mountProjects(root) {
     const q = query.trim().toLowerCase();
     const matching = q ? projects.filter(p => p.name.toLowerCase().includes(q) || String(p.notionId || '').toLowerCase().includes(q)) : projects;
     const shown = sortBy === 'name' ? [...matching].sort(byName) : matching;
-    const active = shown.filter(p => !p.archived), archived = shown.filter(p => p.archived);
+    // Templates are kept out of the project list; archived ones still appear in the archive.
+    const active = shown.filter(p => !p.archived && !p.template), archived = shown.filter(p => p.archived);
+    const templates = projects.filter(p => p.template && !p.archived);
+    templateList.replaceChildren(...templates.map(row));
+    if (!templates.length) templateList.append(el('li', { class: 'empty', text: 'No templates yet. Create one above, or open a project’s Edit dialog and choose “Save as template”.' }));
+    const keep = startSelect.value;
+    startSelect.replaceChildren(el('option', { value: '', text: 'Start blank' }), ...templates.map(t => el('option', { value: t.id, text: 'From: ' + t.name })));
+    startSelect.value = templates.some(t => t.id === keep) ? keep : '';
+    startSelect.hidden = !canTemplate || !templates.length;
     searchRow.hidden = projects.length === 0;
     // Critical projects are listed first, under their own heading, so they are the first thing checked.
     const critical = active.filter(p => flag(p.critical)), others = active.filter(p => !flag(p.critical));
@@ -167,9 +187,14 @@ export function mountProjects(root) {
     else if (alive) render(before);
   }
   async function edit(p) {
-    const result = await projectEditor(p, store.api);
+    const result = await projectEditor(p, store.api, { saveAsTemplate: canTemplate && !p.template });
     if (!result) return;
-    if (result.action === 'archive') change(p, { archived: true }, 'Project archived');
+    if (result.action === 'template') {
+      const made = await run(store.saveAsTemplate(p.id, p.name + ' template'));
+      if (made) { toast(`Template created with ${made.added} card${made.added === 1 ? '' : 's'}`); refresh(); }
+      return;
+    }
+    if (result.action === 'archive') change(p, { archived: true }, p.template ? 'Template archived' : 'Project archived');
     else change(p, result.project, 'Project saved');
   }
   async function remove(p) {
@@ -184,10 +209,20 @@ export function mountProjects(root) {
     const name = input.value.trim();
     if (!name) { input.focus(); return; }
     input.value = '';
-    const isPrivate = privateBox.checked;
-    privateBox.checked = false;
-    if (!await run(store.createProject(name, isPrivate))) return;
-    toast(isPrivate ? 'Private project created' : 'Project created');
+    const isPrivate = privateBox.checked, from = startSelect.value;
+    privateBox.checked = false; startSelect.value = '';
+    if (!await run(store.createProject(name, isPrivate, from))) return;
+    toast((isPrivate ? 'Private project created' : 'Project created') + (from ? ' from its template' : ''));
+    refresh();
+  });
+
+  templateForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = templateInput.value.trim();
+    if (!name) { templateInput.focus(); return; }
+    templateInput.value = '';
+    if (!await run(store.createProject(name, false, '', true))) return;
+    toast('Template created');
     refresh();
   });
 

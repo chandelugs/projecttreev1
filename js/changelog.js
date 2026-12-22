@@ -4,9 +4,11 @@
 // "api" is set when the entry also needs the server (Code.gs) at that level to be deployed.
 
 // The server level the newest features need. Keep in step with boot() in appsscript/Code.gs.
-export const SERVER_API = 9;
+export const SERVER_API = 10;
 
 export const CHANGELOG = [
+  { version: 43, date: '2026-12-22', api: 10, items: [['Added', 'Templates: projects kept as patterns, whose cards can be copied into a new project or added to an existing one.'], ['Added', '“Save as template” in a project’s Edit dialog.'], ['Removed', 'Priority on cards, and “Group by priority”. Nobody was using it; saved values are kept in the Sheet.']],
+    use: 'Choose “Start from” when creating a project, or “Add from template” inside one. Copied cards arrive as To do, unassigned and undated, in the arrangement set on the template.' },
   { version: 42, date: '2026-12-15', items: [['Fixed', 'The Due date calendar’s Sunday column spilled outside its box.']],
     use: 'No change in use.' },
   { version: 41, date: '2026-12-15', items: [['Added', 'A calendar beside the Due date box.']],

@@ -47,7 +47,8 @@ export const FIELDS = [
   { id: 'status', label: 'Status', kind: 'select', options: STATUSES, default: 'todo' },
   { id: 'assignee', label: 'Assignee', kind: 'select', options: ASSIGNEES, optional: 'Unassigned' },
   { id: 'due', label: 'Due date', kind: 'date' },
-  { id: 'priority', label: 'Priority', kind: 'select', options: PRIORITIES, optional: 'None' },
+  // Priority was removed from cards in version 43: nobody was using it. Values already saved stay
+  // in the Sheet's "priority" column, so the field can be brought back by restoring its row here.
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
   // Clickable links (a Drive folder, a Slack thread). Stored as one "Name | https://…" per line.
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
@@ -104,13 +105,12 @@ export function deadlineBucket(card, today = todayISO()) {
 // Health of a set of cards, read from their deadlines and priorities.
 export function summarise(cards) {
   const today = todayISO();
-  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '' };
   for (const c of cards) {
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
     if (isOverdue(c, today)) s.overdue++;
-    if (c.priority === 'high') s.highOpen++;
     if (c.due && c.due >= today && (!s.nextDue || c.due < s.nextDue)) s.nextDue = c.due;
   }
   return s;

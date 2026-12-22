@@ -1,6 +1,6 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, PRIORITIES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
-import { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, reducedMotion, loaderAfter, run } from './ui.js';
+import { FIELDS, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
+import { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, chooseDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
 import { toggleLegend, legendOpen, closeLegend } from './legend.js';
@@ -68,7 +68,7 @@ export function mountCanvas(root, source) {
       el('button', { class: 'version-link', type: 'button', text: versionText, 'aria-label': versionText + '. Open the changelog', onclick: () => openChangelog() }),
       ' · Drag to pan · Ctrl-scroll or pinch to zoom · click to select, Shift-click to add · double-click to edit · drag a card’s right edge to resize'));
   const btn = (text, onclick, cls = '', label) => el('button', { class: 'btn ' + cls, type: 'button', text, onclick, 'aria-label': label || text });
-  const groupKeys = byAssignee ? ['status', 'priority', 'deadline', 'project'] : ['status', 'type', 'priority', 'deadline'];
+  const groupKeys = byAssignee ? ['status', 'deadline', 'project'] : ['status', 'type', 'deadline'];
   const groupSelect = el('select', { class: 'btn', id: 'group-by', 'aria-label': 'Group by' }, el('option', { value: '', text: 'Group by…' }),
     ...groupKeys.map(k => el('option', { value: k, text: k[0].toUpperCase() + k.slice(1) })));
   groupSelect.addEventListener('change', () => { const k = groupSelect.value; groupSelect.value = ''; if (k) commands.group(k); });
@@ -100,6 +100,9 @@ export function mountCanvas(root, source) {
   const unfiledBtn = btn('', () => { const ids = unfiledCards().filter(isShown).map(c => c.id); commands.select(ids); flyTo(fitView(view.positions, ids)); }, 'unfiled-count', 'Show the tasks with no project yet');
   unseenBtn.hidden = seenAllBtn.hidden = unfiledBtn.hidden = true;
   const privateChip = el('span', { class: 'private-badge', text: 'Private', title: 'Only you can see this project', hidden: true });
+  const templateChip = el('span', { class: 'private-badge', text: 'Template', title: 'A pattern whose cards can be copied into projects', hidden: true });
+  // Where cards sit for someone who has not arranged this project yet (set when a template is applied).
+  let defaultLayout = {};
   const undoBtn = btn('Undo', () => commands.undo(), '', 'Undo the last change to the arrangement (Ctrl+Z)');
   // Hide completed (a person's canvas only). If the cards are in a Group by or Sort arrangement,
   // that arrangement is redone without the hidden cards, so no gaps are left behind.
@@ -123,11 +126,12 @@ export function mountCanvas(root, source) {
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
-      title, privateChip,
+      title, privateChip, templateChip,
       store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
       store.me.canCreate && !byAssignee ? el('div', { class: 'topbar-group' },
         btn('Add requirement', () => commands.add('requirement'), 'btn-primary'),
-        btn('Add task', () => commands.add('task'))) : null,
+        btn('Add task', () => commands.add('task')),
+        store.api >= 10 ? btn('Add from template', () => addFromTemplate(), '', 'Add a template’s cards to this project') : null) : null,
       store.me.canCreate && byAssignee && store.api >= 8 ? btn('Add task', () => commands.capture(), 'btn-primary', 'Add a task for ' + source.name) : null,
       btn('Copy to-dos', () => textDialog({ title: 'Remaining to-dos', text: todoText(title.textContent, [...cards.values()], byAssignee ? 'project' : 'assignee') }), '', 'Copy remaining to-dos as text'),
       byAssignee ? el('div', { class: 'topbar-group' }, unseenBtn, seenAllBtn, unfiledBtn, hideBtn,
@@ -149,12 +153,39 @@ export function mountCanvas(root, source) {
   root.replaceChildren(screen);
 
   // Same dialog as on the projects page: name, category, owner, ID, description, and Archive.
+  // Copies a template's cards into this project. Status, assignees and dates are never copied.
+  async function addFromTemplate() {
+    const all = await run(store.listProjects());
+    if (!all || !alive) return;
+    const templates = all.filter(p => p.template && !p.archived && p.id !== source.id);
+    if (!templates.length) { toast('There are no templates yet. Create one on the Project Tree page.'); return; }
+    const tid = await chooseDialog({ title: 'Add from template', confirmLabel: 'Add its cards',
+      body: 'Its requirements and tasks are added beside what is here. They arrive as To do, unassigned and without dates.',
+      options: templates.map(t => ({ id: t.id, label: `${t.name} (${(t.summary.requirement || 0) + (t.summary.task || 0)} cards)` })) });
+    if (!tid || !alive) return;
+    if ([...cards.values()].some(c => c.fromTemplate === tid)) {
+      const again = await confirmDialog({ title: 'Add this template again?', body: 'Cards from this template are already in the project. Adding it again creates duplicates.', confirmLabel: 'Add again' });
+      if (!again || !alive) return;
+    }
+    const done = await run(store.applyTemplate(source.id, tid));
+    if (!done || !alive) return;
+    // refresh() stands down while a dialog is still closing, so wait for it to go.
+    for (let i = 0; i < 20 && document.querySelector('.backdrop'); i++) await new Promise(r => setTimeout(r, 60));
+    if (!alive) return;
+    await refresh(true);
+    if (alive) { flyTo(fitView()); toast(`Added ${done.added} card${done.added === 1 ? '' : 's'} from ${done.template}`); }
+  }
   async function editProject() {
     const all = store.peekProjects() || await run(store.listProjects());
     const p = all && all.find(x => x.id === source.id);
     if (!p || !alive) return;
-    const result = await projectEditor(p, store.api);
+    const result = await projectEditor(p, store.api, { saveAsTemplate: store.api >= 10 && !p.template });
     if (!result || !alive) return;
+    if (result.action === 'template') {
+      const made = await run(store.saveAsTemplate(p.id, p.name + ' template'));
+      if (made) toast(`Template created with ${made.added} card${made.added === 1 ? '' : 's'}. Find it on the Project Tree page.`);
+      return;
+    }
     if (result.action === 'archive') {
       if (await run(store.updateProject(p.id, { archived: true }))) { toast('Project archived'); nav.go('projects'); }
       return;
@@ -353,12 +384,27 @@ export function mountCanvas(root, source) {
       x0 = Infinity; y1 = -Infinity;
       for (const id of nodes.keys()) { x0 = Math.min(x0, view.positions[id].x); y1 = Math.max(y1, view.positions[id].y + sizes.get(id).h); }
     }
-    const seen = new Set();
+    const seen = new Set(), fromLayout = [], before = new Map();
     for (const card of list) {
       seen.add(card.id);
-      const prev = cards.get(card.id);
+      before.set(card.id, cards.get(card.id));
       cards.set(card.id, card);
-      if (!view.positions[card.id]) { view.positions[card.id] = { x: x0 + (slot % 4) * 300, y: y1 + 40 + Math.floor(slot / 4) * 190 }; slot++; }
+      if (!view.positions[card.id]) {
+        if (defaultLayout[card.id]) fromLayout.push(card.id);
+        else { view.positions[card.id] = { x: x0 + (slot % 4) * 300, y: y1 + 40 + Math.floor(slot / 4) * 190 }; slot++; }
+      }
+    }
+    // Cards that arrive with an arrangement (from a template) keep it as a block. If the block
+    // would land on cards already placed, the whole block moves to the right of them.
+    if (fromLayout.length) {
+      const W = 300, H = 190, placed = Object.keys(view.positions).filter(id => cards.has(id)).map(id => view.positions[id]);
+      const hits = dx => fromLayout.some(id => placed.some(q => Math.abs(defaultLayout[id].x + dx - q.x) < W && Math.abs(defaultLayout[id].y - q.y) < H));
+      let dx = 0;
+      if (placed.length && hits(0)) dx = Math.max(...placed.map(q => q.x)) + 420 - Math.min(...fromLayout.map(id => defaultLayout[id].x));
+      for (const id of fromLayout) view.positions[id] = { x: defaultLayout[id].x + dx, y: defaultLayout[id].y };
+    }
+    for (const card of list) {
+      const prev = before.get(card.id);
       if (!prev || JSON.stringify(prev) !== JSON.stringify(card)) renderCard(card);
     }
     for (const id of [...cards.keys()]) if (!seen.has(id)) removeCard(id);
@@ -524,7 +570,6 @@ export function mountCanvas(root, source) {
   const groupings = () => ({
     status: { label: 'status', options: STATUSES, of: c => c.status },
     type: { label: 'type', options: CARD_TYPES, of: c => c.type },
-    priority: { label: 'priority', options: [...PRIORITIES].reverse().concat({ id: '', label: 'No priority' }), of: c => c.priority || '', sort: byDue },
     deadline: { label: 'deadline', options: DEADLINE_BUCKETS, of: c => deadlineBucket(c), sort: byDue },
     project: { label: 'project', options: projects.map(p => ({ id: p.id, label: p.name })).concat({ id: '', label: 'No project yet' }), of: c => c.projectId || '' },
   });
@@ -802,6 +847,8 @@ export function mountCanvas(root, source) {
   function show(data) {
     title.textContent = data.project.name;
     privateChip.hidden = !data.project.private;
+    templateChip.hidden = !data.project.template;
+    defaultLayout = data.project.layout || {};
     view = data.view;
     view.widths = view.widths || {};
     projects = data.projects || [];
@@ -837,6 +884,7 @@ export function mountCanvas(root, source) {
       if (!data) { syncFailed = true; return; }
       if (!gesture && !pending && startEpoch === epoch && !document.querySelector('.backdrop')) {
         title.textContent = data.project.name; projects = data.projects || projects;
+        defaultLayout = data.project.layout || defaultLayout;
         applyCards(data.cards);
       }
       lastSync = Date.now(); syncFailed = false;

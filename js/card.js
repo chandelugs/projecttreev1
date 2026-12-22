@@ -2,7 +2,7 @@
 // shows cards exactly as they really look.
 // Every visual marker a card can carry goes through the mark helper below. The build reads those
 // names and refuses to finish unless the legend (js/legendinfo.js) explains each one.
-import { CARD_TYPES, STATUSES, PRIORITIES, labelOf, formatDate, dueState, dueDayName, isDocumentation, parseLinks, flag } from './schema.js';
+import { CARD_TYPES, STATUSES, labelOf, formatDate, dueState, dueDayName, isDocumentation, parseLinks, flag } from './schema.js';
 import { el } from './ui.js';
 
 const mark = (name, node) => { node.dataset.mark = name; return node; };
@@ -27,10 +27,6 @@ export function drawCard(node, card, opts = {}) {
     else if (due === 'today') meta.append(mark('due-today', el('span', { class: 'due-chip due-solid', text: 'Due today' })));
     else if (due === 'soon') meta.append(mark('due-soon', el('span', { class: 'due-chip', text: 'Due ' + dueDayName(card.due) + ' · ' + formatDate(card.due) })));
     else meta.append(el('span', { text: 'Due ' + formatDate(card.due) }));
-  }
-  if (card.priority) {
-    const p = el('span', { class: card.priority === 'high' ? 'prio-high' : '', text: labelOf(PRIORITIES, card.priority) + ' priority' });
-    meta.append(card.priority === 'high' ? mark('high-priority', p) : p);
   }
   if (card.type === 'task' && card.assignee && card.assignedAt) meta.append(mark('assigned-date', el('span', { text: 'Assigned ' + formatDate(card.assignedAt) + (card.assignedBy ? ' by ' + card.assignedBy : '') })));
   const unseen = card.type === 'task' && flag(card.unseen);

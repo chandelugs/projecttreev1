@@ -101,10 +101,28 @@ export function textDialog({ title, text }) {
   copy.focus();
 }
 
+// Asks the person to pick one of a few options. Resolves the chosen id, or null if cancelled.
+export function chooseDialog({ title, body, options, confirmLabel }) {
+  return new Promise(resolve => {
+    const select = el('select', { id: 'choose-option', 'aria-label': title }, ...options.map(o => el('option', { value: o.id, text: o.label })));
+    const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    const ok = el('button', { class: 'btn btn-primary', type: 'button', text: confirmLabel });
+    const modal = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      el('h2', { text: title }), el('p', { text: body }), el('div', { class: 'field' }, select), el('div', { class: 'modal-actions' }, cancel, ok));
+    const close = openModal(modal);
+    const done = v => { close(); resolve(v); };
+    cancel.addEventListener('click', () => done(null));
+    ok.addEventListener('click', () => done(select.value));
+    modal.addEventListener('dismiss', () => done(null));
+    select.focus();
+  });
+}
+
 // Project details form built from PROJECT_FIELDS.
 // Resolves {action:'save', project} | {action:'archive'} | null.
 // api is the server level; fields that need a newer server than that are left out.
-export function projectEditor(project, api = 0) {
+// opts.saveAsTemplate adds a button that resolves {action:'template'}.
+export function projectEditor(project, api = 0, opts = {}) {
   return new Promise(resolve => {
     const inputs = {};
     const grid = el('div', { class: 'modal-grid' });
@@ -123,13 +141,15 @@ export function projectEditor(project, api = 0) {
       inputs[f.id] = input;
       grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), input));
     }
-    const archive = el('button', { class: 'btn', type: 'button', text: 'Archive project' });
+    const archive = el('button', { class: 'btn', type: 'button', text: project.template ? 'Archive template' : 'Archive project' });
+    const asTemplate = opts.saveAsTemplate ? el('button', { class: 'btn', type: 'button', text: 'Save as template' }) : null;
     const cancel = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
     const modal = el('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Project details', novalidate: true },
       el('h2', { text: 'Project details' }), grid, error,
-      el('div', { class: 'modal-actions' }, archive, el('span', { class: 'spacer' }), cancel, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Save' })));
+      el('div', { class: 'modal-actions' }, archive, asTemplate, el('span', { class: 'spacer' }), cancel, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Save' })));
     const close = openModal(modal);
     const done = v => { close(); resolve(v); };
+    if (asTemplate) asTemplate.addEventListener('click', () => done({ action: 'template' }));
     modal.addEventListener('submit', e => {
       e.preventDefault();
       const next = {};

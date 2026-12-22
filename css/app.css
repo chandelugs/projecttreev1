@@ -70,6 +70,7 @@ button, input, select { font: inherit; color: inherit; }
 .projects .lede { color: var(--muted); margin: 6px 0 0; }
 .new-project { display: flex; gap: 8px; flex-wrap: wrap; }
 .new-project .text-input { flex: 1 1 220px; }
+.new-project select.btn { flex: 0 1 auto; max-width: 220px; }
 .new-project { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .filter-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
 .filter-row .search-row { flex: 1 1 240px; margin-top: 0; }

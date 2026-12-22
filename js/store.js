@@ -47,7 +47,11 @@ const remoteStore = {
   peekProjects() { return cache.projects; },
   peek(key) { return cache.loads[key] ? JSON.parse(JSON.stringify(cache.loads[key])) : null; },
   newId,
-  async createProject(name, isPrivate) { return call('createProject', name, !!isPrivate); },
+  // api 10 and up: templates. templateId starts the project with a copy of that template's cards;
+  // asTemplate makes the new project a template itself.
+  async createProject(name, isPrivate, templateId, asTemplate) { return call('createProject', name, !!isPrivate, templateId || '', !!asTemplate); },
+  async applyTemplate(pid, templateId) { delete cache.loads[pid]; return call('applyTemplate', pid, templateId); },
+  async saveAsTemplate(pid, name) { return call('saveAsTemplate', pid, name); },
   async updateProject(id, patch) {
     const done = await call('updateProject', id, patch);
     // Keep the last known copies in step, so other screens show the change at once.
@@ -121,8 +125,35 @@ function seed() {
     } } },
   };
 }
+// Local copy of the server's template rule: titles, types, notes, links and how cards link to each
+// other are copied; status, assignee and dates are not. The applier's arrangement of the template
+// becomes the project's default layout, placed to the right of anything already there.
+function copyCardsLocal(source, target) {
+  const from = db.cards[source.id] || [], list = db.cards[target.id] || (db.cards[target.id] = []);
+  const doc = list.find(c => c.kind === 'documentation'), map = {};
+  for (const c of from) map[c.id] = c.kind === 'documentation' ? (doc ? doc.id : '') : uid();
+  let added = 0;
+  for (const c of from) {
+    if (c.kind === 'documentation') continue;
+    list.push({ id: map[c.id], type: c.type, title: c.title, status: 'todo', assignee: '', due: '', notes: c.notes || '', links: c.links || '',
+      requirements: (c.requirements || []).map(x => map[x]).filter(Boolean), fromTemplate: source.id, completedAt: '' });
+    added++;
+  }
+  const mine = (db.views[source.id] || {}).positions || {}, there = (db.views[target.id] || {}).positions || {};
+  const layout = target.layout || (target.layout = {});
+  let minX = Infinity, maxX = -Infinity;
+  for (const id of Object.keys(mine)) if (map[id]) minX = Math.min(minX, mine[id].x);
+  for (const p of [...Object.values(there), ...Object.values(layout)]) maxX = Math.max(maxX, p.x);
+  const dx = maxX === -Infinity || minX === Infinity ? 0 : maxX + 420 - minX;
+  for (const c of from) {
+    if (!mine[c.id] || !map[c.id]) continue;
+    if (c.kind === 'documentation' && (dx || layout[map[c.id]])) continue;
+    layout[map[c.id]] = { x: Math.round(mine[c.id].x + dx), y: Math.round(mine[c.id].y) };
+  }
+  return added;
+}
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 9, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 10, unseen: {},
   async weekChanges() { return []; },
   async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
@@ -140,7 +171,7 @@ const localStore = {
   async init() { db = load(); if (!db) { db = seed(); persist(); } },
   async listProjects() {
     this.unseen = {};
-    for (const p of db.projects) if (!p.archived) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
+    for (const p of db.projects) if (!p.archived && !p.template) for (const c of db.cards[p.id] || []) if (c.type === 'task' && c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
     for (const c of db.cards[''] || []) if (c.assignee && c.unseen) this.unseen[c.assignee] = (this.unseen[c.assignee] || 0) + 1;
     return db.projects.map(p => ({ ...p, archived: !!p.archived, summary: summarise(db.cards[p.id] || []) }));
   },
@@ -153,12 +184,28 @@ const localStore = {
     Object.assign(p, patch); persist();
     return { ...p };
   },
-  async createProject(name, isPrivate) {
-    const p = { id: uid(), name, private: !!isPrivate, createdAt: Date.now() };
+  async createProject(name, isPrivate, templateId, asTemplate) {
+    const p = { id: uid(), name, private: !!isPrivate, template: !!asTemplate, createdAt: Date.now() };
     db.projects.push(p);
     db.cards[p.id] = [{ id: uid(), type: 'requirement', kind: 'documentation', title: 'Documentation', status: 'todo', assignee: '', due: '', priority: '', requirements: [], notes: '', links: '', completedAt: '' }];
+    if (templateId) { const source = db.projects.find(x => x.id === templateId && x.template); if (source) copyCardsLocal(source, p); }
     persist();
     return p;
+  },
+  async applyTemplate(pid, templateId) {
+    const target = db.projects.find(x => x.id === pid), source = db.projects.find(x => x.id === templateId && x.template);
+    if (!target || !source) throw new Error('That template no longer exists.');
+    const added = copyCardsLocal(source, target);
+    persist();
+    return { added, template: source.name };
+  },
+  async saveAsTemplate(pid, name) {
+    const source = db.projects.find(x => x.id === pid);
+    if (!source) throw new Error('That project no longer exists.');
+    const p = await this.createProject(name, false, '', true);
+    const added = copyCardsLocal(source, p);
+    persist();
+    return { id: p.id, name: p.name, added };
   },
   async deleteProject(id) {
     db.projects = db.projects.filter(p => p.id !== id);
@@ -174,7 +221,7 @@ const localStore = {
   // One person's tasks from every project.
   async loadAssignee(name) {
     const cards = [];
-    for (const p of db.projects.filter(x => !x.archived)) {
+    for (const p of db.projects.filter(x => !x.archived && !x.template)) {
       const all = db.cards[p.id] || [], task = id => all.find(x => x.id === id && x.type === 'task');
       for (const c of all) {
         if (c.type !== 'task' || c.assignee !== name) continue;
@@ -185,7 +232,7 @@ const localStore = {
     }
     // Tasks with no project yet live under the empty key.
     for (const c of db.cards[''] || []) if (c.assignee === name) cards.push({ ...c, projectId: '', projectName: '', partOf: [], parts: null });
-    const projects = db.projects.filter(p => !p.archived).map(p => ({ id: p.id, name: p.name }));
+    const projects = db.projects.filter(p => !p.archived && !p.template).map(p => ({ id: p.id, name: p.name }));
     return JSON.parse(JSON.stringify({ project: { id: '@' + name, name }, cards, projects, view: db.views['@' + name] || { camera: null, positions: {} } }));
   },
   async saveCard(pid, { projectName, partOf, parts, unfiled, moveTo, ...card }) {

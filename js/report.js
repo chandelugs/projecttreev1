@@ -1,5 +1,5 @@
 // Plain-text outputs meant to be copied out of the tool.
-import { ASSIGNEES, STATUSES, PRIORITIES, labelOf, formatDate, isOverdue, todayISO } from './schema.js';
+import { ASSIGNEES, STATUSES, labelOf, formatDate, isOverdue, todayISO } from './schema.js';
 
 // Remaining to-dos: every task that is not Done, earliest deadline first (tasks with
 // no deadline come last). A project's list is grouped by assignee; a person's list
@@ -19,7 +19,6 @@ export function todoText(heading, cards, by = 'assignee') {
     for (const c of mine) {
       const facts = [];
       if (c.due) facts.push(isOverdue(c) ? `OVERDUE, was due ${formatDate(c.due)}` : `due ${formatDate(c.due)}`);
-      if (c.priority) facts.push(`${labelOf(PRIORITIES, c.priority)} priority`);
       facts.push(labelOf(STATUSES, c.status));
       lines.push(`- ${c.title} (${facts.join(', ')})`);
     }
