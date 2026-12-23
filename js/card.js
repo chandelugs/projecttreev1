@@ -52,11 +52,13 @@ export function drawCard(node, card, opts = {}) {
   // A phase states its dates, or says that they are not fixed.
   const phaseDates = !phase || opts.showProject ? null : el('div', { class: 'card-phase-dates', text: card.phaseStart && card.phaseEnd ? formatDate(card.phaseStart) + ' to ' + formatDate(card.phaseEnd)
     : card.phaseStart ? 'Starts ' + formatDate(card.phaseStart) + ' · end not fixed' : card.phaseEnd ? 'Ends ' + formatDate(card.phaseEnd) : 'Dates not fixed' });
+  // opts.skippedBy is the number of a later phase that is Done while this phase is still open.
+  const skipped = phase && opts.skippedBy ? mark('phase-skipped', el('div', { class: 'card-skipped', text: `Phase ${opts.skippedBy} is Done but this is still open` })) : null;
   const body = el('div', { class: 'card-body' },
     el('div', { class: 'card-top' },
       typeLabel,
       opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
-    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), phaseDates, meta,
+    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), phaseDates, skipped, meta,
     card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
   node.replaceChildren(body);
   if (opts.resizable) node.append(el('div', { class: 'card-resize', title: 'Drag to resize' }));

@@ -2,7 +2,7 @@
 // timeline. A project appears here once an admin has given it a target date; nothing else
 // places it. Kept deliberately bare: a bar from start to launch, the launch date, and today.
 import { store } from './store.js';
-import { projectTimeline, finishedUpTo, layoutPhases, formatDate, todayISO, daysBetween, addDays } from './schema.js';
+import { projectTimeline, finishedUpTo, layoutPhases, skippedPhases, formatDate, todayISO, daysBetween, addDays } from './schema.js';
 import { el, loaderAfter, run, toast, projectEditor } from './ui.js';
 import { nav } from './nav.js';
 
@@ -92,7 +92,11 @@ export function mountCalendar(root) {
       const blocks = plan ? plan.items.filter(it => it.from < t.target && it.to > t.start) : [];
       const lanes = blocks.length ? Math.max(...blocks.map(it => it.lane + 1)) : 1;
       const height = blocks.length ? lanes * 20 + 16 : 36;
-      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, style: `height:${height}px`, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
+      // A project with a skipped phase carries one warning mark beside its name, whatever the switches say.
+      const skipped = p.summary && p.summary.phaseList ? skippedPhases(p.summary.phaseList) : new Map();
+      const warn = skipped.size ? `${skipped.size} phase${skipped.size === 1 ? ' is' : 's are'} still open although a later phase is Done` : '';
+      names.append(el('button', { class: 'cal-name', type: 'button', title: p.name + (warn ? '. ' + warn : ''), style: `height:${height}px`, 'aria-label': 'Open ' + label + (warn ? '. Warning: ' + warn : ''), onclick: () => open(p) },
+        skipped.size ? el('span', { class: 'phase-warn', text: '!' }) : null, p.name));
       // Without a start date there is no bar to draw, only the launch marker.
       // The finished stretch of the bar is solid and the rest is pale.
       const upTo = finishedUpTo(p.summary, today), span = t.start && t.start < t.target ? daysBetween(t.start, t.target) : 0;
@@ -103,7 +107,8 @@ export function mountCalendar(root) {
       const phases = blocks.map(it => {
         const c = it.card, kind = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
         const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
-        return el('span', { class: 'timeline-phase cal-phase ' + kind, title: says, style: `left:${at(clamp(it.from))};width:max(4px, calc(${at(clamp(it.to))} - ${at(clamp(it.from))}));top:${8 + it.lane * 20}px` },
+        return el('span', { class: 'timeline-phase cal-phase ' + kind, title: says + (skipped.has(c.id) ? ` Warning: phase ${skipped.get(c.id)} is Done but this is still open.` : ''), style: `left:${at(clamp(it.from))};width:max(4px, calc(${at(clamp(it.to))} - ${at(clamp(it.from))}));top:${8 + it.lane * 20}px` },
+          skipped.has(c.id) ? el('span', { class: 'phase-warn', text: '!' }) : null,
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
       });
       track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases,
@@ -112,7 +117,7 @@ export function mountCalendar(root) {
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
       el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Finished so far', el('span', { class: 'cal-key-bar pale' }), 'Still to come', el('span', { class: 'cal-key-dot' }), 'Tentative launch date',
-        el('span', { class: 'cal-key-bar late' }), 'Past its target'), queue(projects)].filter(Boolean));
+        el('span', { class: 'cal-key-bar late' }), 'Past its target', el('span', { class: 'phase-warn cal-key-warn', text: '!' }), 'A phase was skipped'), queue(projects)].filter(Boolean));
     // Open with today in view when the timeline is wider than the page.
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);

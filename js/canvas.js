@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, projectTimeline, layoutPhases, daysBetween, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
+import { FIELDS, projectTimeline, layoutPhases, skippedPhases, daysBetween, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, chooseDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
@@ -154,9 +154,11 @@ export function mountCanvas(root, source) {
       // launch. That block is not to scale: it only shows that the phase exists and how it stands.
       const block = (it, style, cls = '') => {
         const c = it.card, state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
-        const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
+        const warn = skipped.has(c.id) ? ` Warning: phase ${skipped.get(c.id)} is Done but this is still open.` : '';
+        const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}` + warn;
         return el('button', { class: `timeline-phase ${state} ${cls}`.trim(), type: 'button', title: says, 'aria-label': says, style,
           onclick: () => { if (cards.has(c.id)) { commands.select([c.id]); flyTo(fitView(view.positions, [c.id])); } } },
+          skipped.has(c.id) ? el('span', { class: 'phase-warn', text: '!' }) : null,
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
       };
       const before = plan.items.filter(it => it.from < t.target && it.to > t.start), after = plan.items.filter(it => it.from >= t.target);
@@ -412,8 +414,10 @@ export function mountCanvas(root, source) {
   }
   // What a card shows about parts. On a person's canvas the other cards are not loaded, so the
   // server supplies these with each task.
+  // Which phases are skipped (see skippedPhases). Worked out once per pass over the cards.
+  let skipped = new Map();
   function partInfo(card) {
-    if (card.type !== 'task') return { partOf: [], parts: null };
+    if (card.type !== 'task') return skipped.has(card.id) ? { partOf: [], parts: null, skippedBy: skipped.get(card.id) } : { partOf: [], parts: null };
     if (byAssignee) return { partOf: card.partOf || [], parts: card.parts || null };
     const parts = partsOfTask(card.id);
     return { partOf: (card.requirements || []).filter(isTask).map(id => cards.get(id).title),
@@ -423,6 +427,7 @@ export function mountCanvas(root, source) {
   // Redraw only the cards whose part information actually changed.
   const partSigs = new Map();
   function syncParts() {
+    skipped = byAssignee ? new Map() : skippedPhases([...cards.values()]);
     for (const card of cards.values()) {
       const sig = JSON.stringify(partInfo(card));
       if (partSigs.get(card.id) !== sig) { const first = !partSigs.has(card.id); partSigs.set(card.id, sig); if (!first || sig !== '{"partOf":[],"parts":null}') renderCard(card); }

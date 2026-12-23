@@ -115,12 +115,22 @@ button, input, select { font: inherit; color: inherit; }
 .timeline-phases .timeline-today { top: -3px; height: calc(100% + 6px); z-index: 1; }
 .timeline-phase { position: absolute; height: 18px; box-sizing: border-box; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--surface); color: var(--ink);
   font: inherit; font-size: 11px; line-height: 16px; text-align: left; overflow: hidden; cursor: pointer; }
-.timeline-phase-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+/* No phase is ever drawn too thin to see, and one carrying a warning keeps room for its mark. */
+.timeline-phases .timeline-phase, .cal-phase { min-width: 8px; }
+.timeline-phase:has(.phase-warn) { min-width: 22px; z-index: 1; }
+.timeline-phase-text { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .timeline-phase.done { background: var(--accent); color: var(--on-accent); }
 .timeline-phase.estimated { border-style: dashed; background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--accent) 22%, transparent) 5px 8px), var(--surface); }
 .timeline-phase.late { border-color: var(--danger); color: var(--danger); }
 .timeline-post { display: flex; gap: 2px; flex: 0 0 auto; max-width: 30%; padding-left: 6px; border-left: 2px solid var(--ink); align-self: stretch; align-items: flex-start; }
 .timeline-phase.post { position: static; flex: 0 1 96px; min-width: 28px; }
+/* Skipped phase: an amber "!" wherever the phase or its project is shown. */
+.phase-warn { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 14px; height: 14px; margin-right: 4px; border-radius: 50%; background: var(--tentative); color: #18212f; font-size: 10px; font-weight: 800; line-height: 1; vertical-align: 1px; }
+.timeline-phase { display: flex; align-items: center; }
+.timeline-phase .phase-warn { margin-left: -2px; }
+.cal-key-warn { margin-left: 10px; margin-right: 0; }
+.card-skipped { font-size: 12px; font-weight: 600; color: var(--new); }
+.card-skipped::before { content: '!'; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-right: 5px; border-radius: 50%; background: var(--tentative); color: #18212f; font-size: 10px; font-weight: 800; }
 .card-phase-dates { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card[data-kind="phase"] .card-type { background: var(--ink); color: var(--surface); }
 .card[data-kind="phase"] .card-body { border-top: 3px solid var(--ink); }

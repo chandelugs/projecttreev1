@@ -122,12 +122,22 @@ button, input, select { font: inherit; color: inherit; }
 .timeline-phases .timeline-today { top: -3px; height: calc(100% + 6px); z-index: 1; }
 .timeline-phase { position: absolute; height: 18px; box-sizing: border-box; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--surface); color: var(--ink);
   font: inherit; font-size: 11px; line-height: 16px; text-align: left; overflow: hidden; cursor: pointer; }
-.timeline-phase-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+/* No phase is ever drawn too thin to see, and one carrying a warning keeps room for its mark. */
+.timeline-phases .timeline-phase, .cal-phase { min-width: 8px; }
+.timeline-phase:has(.phase-warn) { min-width: 22px; z-index: 1; }
+.timeline-phase-text { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .timeline-phase.done { background: var(--accent); color: var(--on-accent); }
 .timeline-phase.estimated { border-style: dashed; background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--accent) 22%, transparent) 5px 8px), var(--surface); }
 .timeline-phase.late { border-color: var(--danger); color: var(--danger); }
 .timeline-post { display: flex; gap: 2px; flex: 0 0 auto; max-width: 30%; padding-left: 6px; border-left: 2px solid var(--ink); align-self: stretch; align-items: flex-start; }
 .timeline-phase.post { position: static; flex: 0 1 96px; min-width: 28px; }
+/* Skipped phase: an amber "!" wherever the phase or its project is shown. */
+.phase-warn { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 14px; height: 14px; margin-right: 4px; border-radius: 50%; background: var(--tentative); color: #18212f; font-size: 10px; font-weight: 800; line-height: 1; vertical-align: 1px; }
+.timeline-phase { display: flex; align-items: center; }
+.timeline-phase .phase-warn { margin-left: -2px; }
+.cal-key-warn { margin-left: 10px; margin-right: 0; }
+.card-skipped { font-size: 12px; font-weight: 600; color: var(--new); }
+.card-skipped::before { content: '!'; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-right: 5px; border-radius: 50%; background: var(--tentative); color: #18212f; font-size: 10px; font-weight: 800; }
 .card-phase-dates { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card[data-kind="phase"] .card-type { background: var(--ink); color: var(--surface); }
 .card[data-kind="phase"] .card-body { border-top: 3px solid var(--ink); }
@@ -615,7 +625,26 @@ function parseDate(text) {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
-const finishedUpTo = (summary, today = todayISO()) => (summary && summary.phases > 0 ? summary.phasesDoneTo || '' : today);
+const phaseOrder = cards => cards.filter(c => isPhase(c)).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
+function skippedPhases(cards) {
+  const list = phaseOrder(cards), out = new Map();
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].status === 'done') continue;
+    const later = list.slice(i + 1).find(c => c.status === 'done' && (Number(c.phaseNo) || 0) > (Number(list[i].phaseNo) || 0));
+    if (later) out.set(list[i].id, later.phaseNo);
+  }
+  return out;
+}
+function finishedUpTo(summary, today = todayISO()) {
+  if (!summary || !(summary.phases > 0)) return today;
+  if (!summary.phaseList) return summary.phasesDoneTo || '';
+  let upTo = '';
+  for (const c of phaseOrder(summary.phaseList)) {
+    if (c.status !== 'done') break;
+    if ((c.completedAt || today) > upTo) upTo = c.completedAt || today;
+  }
+  return upTo;
+}
 const isPhase = card => card.type === 'requirement' && card.kind !== 'documentation' && flag(card.phase);
 function layoutPhases(cards, start, target, today = todayISO()) {
   const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
@@ -623,25 +652,36 @@ function layoutPhases(cards, start, target, today = todayISO()) {
   const later = (a, b) => (a > b ? a : b);
   const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : iso(c.completedAt) || (iso(c.phaseEnd) && iso(c.phaseEnd) <= today ? iso(c.phaseEnd) : today));
   const items = [];
-  let cursor = start;
+  let cursor = start, doneTo = start;
   for (let i = 0; i < list.length; i++) {
     const c = list[i], done = c.status === 'done';
-    const from = iso(c.phaseStart) || cursor;
-    let to = fixedEnd(c), estimated = false;
-    if (!to) {
-      estimated = true;
-      let n = 1, horizon = target;
-      for (let j = i + 1; j < list.length; j++) {
-        if (iso(list[j].phaseStart)) { horizon = iso(list[j].phaseStart); break; }
-        if (fixedEnd(list[j])) { horizon = fixedEnd(list[j]); n++; break; }
-        n++;
+    let from, to, estimated = false;
+    if (done) {
+      to = fixedEnd(c);
+      from = iso(c.phaseStart) || doneTo;
+      if (from > to) from = to;
+      if (to > doneTo) doneTo = to;
+    } else {
+      from = iso(c.phaseStart) || cursor;
+      to = iso(c.phaseEnd);
+      if (!to) {
+        estimated = true;
+        const base = later(from, today);
+        let n = 1, horizon = target;
+        for (let j = i + 1; j < list.length; j++) {
+          const d = list[j];
+          if (d.status === 'done') continue;
+          if (iso(d.phaseStart)) { if (iso(d.phaseStart) > base) { horizon = iso(d.phaseStart); break; } continue; }
+          if (iso(d.phaseEnd)) { if (iso(d.phaseEnd) > base) { horizon = iso(d.phaseEnd); n++; break; } continue; }
+          n++;
+        }
+        const room = daysBetween(base, horizon);
+        to = room > 0 ? addDays(base, Math.max(1, Math.round(room / n))) : base;
       }
-      const base = later(from, today), room = daysBetween(base, horizon);
-      to = room > 0 ? addDays(base, Math.max(1, Math.round(room / n))) : base;
+      if (to < from) to = from;
     }
-    if (to < from) to = from;
     items.push({ card: c, from, to, done, estimated, late: !done && !estimated && to < today });
-    cursor = to;
+    if (to > cursor) cursor = to;
   }
   const ends = [];
   for (const it of items) {
@@ -668,13 +708,15 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, finishedUpTo, isPhase, layoutPhases, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, skippedPhases, finishedUpTo, isPhase, layoutPhases, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __changelog = (() => {
 
 const SERVER_API = 11;
 
 const CHANGELOG = [
+  { version: 51, date: '2026-12-23', items: [['Added', 'Skipped-phase warning: an amber “!” on a phase that is still open while a later phase is Done. It shows on the project strip, on the phase’s card, and beside the project’s name on the Calendar page.'], ['Changed', 'On the Calendar page, a bar’s solid stretch now stops at the first phase that is still open.']],
+    use: 'It is a warning only. Finish the phase, or mark it Done if it was skipped on purpose.' },
   { version: 50, date: '2026-12-23', api: 11, items: [['Added', 'Two switches on the Calendar page: “Phases” draws each project’s phases in place of its bar, and “Countdowns” adds the time left beside each launch date. Both are off until switched on.']],
     use: 'Use the switches above the timeline. They stay as you set them until you close or reload Project Tree.' },
   { version: 49, date: '2026-12-23', items: [['Changed', 'A tentative launch date is now marked at the launch end only, with a hollow dot ringed in yellow, on the Calendar page and on the project strip. Bars are no longer dashed.'], ['Added', 'Calendar bars show progress: solid up to the latest finished phase, pale for what is still to come. A project with no phases is solid up to today.']],
@@ -1261,11 +1303,12 @@ function drawCard(node, card, opts = {}) {
     : el('span', { class: 'card-type', text: isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) });
   const phaseDates = !phase || opts.showProject ? null : el('div', { class: 'card-phase-dates', text: card.phaseStart && card.phaseEnd ? formatDate(card.phaseStart) + ' to ' + formatDate(card.phaseEnd)
     : card.phaseStart ? 'Starts ' + formatDate(card.phaseStart) + ' · end not fixed' : card.phaseEnd ? 'Ends ' + formatDate(card.phaseEnd) : 'Dates not fixed' });
+  const skipped = phase && opts.skippedBy ? mark('phase-skipped', el('div', { class: 'card-skipped', text: `Phase ${opts.skippedBy} is Done but this is still open` })) : null;
   const body = el('div', { class: 'card-body' },
     el('div', { class: 'card-top' },
       typeLabel,
       opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
-    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), phaseDates, meta,
+    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), phaseDates, skipped, meta,
     card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
   node.replaceChildren(body);
   if (opts.resizable) node.append(el('div', { class: 'card-resize', title: 'Drag to resize' }));
@@ -1292,6 +1335,8 @@ const LEGEND = [
       card: task({ title: 'Shortlist six colourways', status: 'doing', assignee: 'Cindy', due: addDays(todayISO(), 9) }) },
     { term: 'Phase', caption: 'A requirement with a place in time. It carries its phase number and dates, and appears on the timeline at the top of its project. Mark it Done when the phase is finished.', covers: ['kind:phase', 'mark:phase'],
       card: requirement({ title: 'Sampling and validation', phase: true, phaseNo: '5', phaseStart: '2027-02-01', phaseEnd: '2027-03-15' }) },
+    { term: 'Skipped phase', caption: 'A later phase is marked Done while this one is still open. It is a warning only: finish this phase, or mark it Done if it was skipped on purpose.', covers: ['mark:phase-skipped'],
+      card: requirement({ title: 'Design development', phase: true, phaseNo: '4' }), opts: { skippedBy: '5' } },
     { term: 'Documentation', caption: 'One per project, added automatically. It cannot be deleted. Keep the Drive folder and Slack thread here.', covers: ['kind:documentation', 'mark:links'],
       card: requirement({ kind: 'documentation', title: 'Documentation', links: 'Drive folder | https://drive.google.com/\nSlack thread | https://slack.com/' }) },
   ] },
@@ -2023,7 +2068,7 @@ return { openHistory };
 })();
 const __canvas = (() => {
 const { store } = __store;
-const { FIELDS, projectTimeline, layoutPhases, daysBetween, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } = __schema;
+const { FIELDS, projectTimeline, layoutPhases, skippedPhases, daysBetween, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, chooseDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { drawCard } = __card;
@@ -2150,9 +2195,11 @@ function mountCanvas(root, source) {
       const total = daysBetween(t.start, t.target), pct = iso => Math.min(100, Math.max(0, daysBetween(t.start, iso) / total * 100));
       const block = (it, style, cls = '') => {
         const c = it.card, state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
-        const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
+        const warn = skipped.has(c.id) ? ` Warning: phase ${skipped.get(c.id)} is Done but this is still open.` : '';
+        const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}` + warn;
         return el('button', { class: `timeline-phase ${state} ${cls}`.trim(), type: 'button', title: says, 'aria-label': says, style,
           onclick: () => { if (cards.has(c.id)) { commands.select([c.id]); flyTo(fitView(view.positions, [c.id])); } } },
+          skipped.has(c.id) ? el('span', { class: 'phase-warn', text: '!' }) : null,
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
       };
       const before = plan.items.filter(it => it.from < t.target && it.to > t.start), after = plan.items.filter(it => it.from >= t.target);
@@ -2388,8 +2435,9 @@ function mountCanvas(root, source) {
     return [...requirements().map(r => ({ id: r.id, title: r.title, group: 'Requirements' })),
       ...[...cards.values()].filter(c => c.type === 'task' && (!card || c.id !== card.id) && !below.has(c.id)).map(t => ({ id: t.id, title: t.title, group: 'Bigger tasks (this becomes a part of them)' }))];
   }
+  let skipped = new Map();
   function partInfo(card) {
-    if (card.type !== 'task') return { partOf: [], parts: null };
+    if (card.type !== 'task') return skipped.has(card.id) ? { partOf: [], parts: null, skippedBy: skipped.get(card.id) } : { partOf: [], parts: null };
     if (byAssignee) return { partOf: card.partOf || [], parts: card.parts || null };
     const parts = partsOfTask(card.id);
     return { partOf: (card.requirements || []).filter(isTask).map(id => cards.get(id).title),
@@ -2397,6 +2445,7 @@ function mountCanvas(root, source) {
   }
   const partSigs = new Map();
   function syncParts() {
+    skipped = byAssignee ? new Map() : skippedPhases([...cards.values()]);
     for (const card of cards.values()) {
       const sig = JSON.stringify(partInfo(card));
       if (partSigs.get(card.id) !== sig) { const first = !partSigs.has(card.id); partSigs.set(card.id, sig); if (!first || sig !== '{"partOf":[],"parts":null}') renderCard(card); }
@@ -3072,7 +3121,7 @@ return { digest, mountChanges };
 })();
 const __calendar = (() => {
 const { store } = __store;
-const { projectTimeline, finishedUpTo, layoutPhases, formatDate, todayISO, daysBetween, addDays } = __schema;
+const { projectTimeline, finishedUpTo, layoutPhases, skippedPhases, formatDate, todayISO, daysBetween, addDays } = __schema;
 const { el, loaderAfter, run, toast, projectEditor } = __ui;
 const { nav } = __nav;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -3152,7 +3201,10 @@ function mountCalendar(root) {
       const blocks = plan ? plan.items.filter(it => it.from < t.target && it.to > t.start) : [];
       const lanes = blocks.length ? Math.max(...blocks.map(it => it.lane + 1)) : 1;
       const height = blocks.length ? lanes * 20 + 16 : 36;
-      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, style: `height:${height}px`, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
+      const skipped = p.summary && p.summary.phaseList ? skippedPhases(p.summary.phaseList) : new Map();
+      const warn = skipped.size ? `${skipped.size} phase${skipped.size === 1 ? ' is' : 's are'} still open although a later phase is Done` : '';
+      names.append(el('button', { class: 'cal-name', type: 'button', title: p.name + (warn ? '. ' + warn : ''), style: `height:${height}px`, 'aria-label': 'Open ' + label + (warn ? '. Warning: ' + warn : ''), onclick: () => open(p) },
+        skipped.size ? el('span', { class: 'phase-warn', text: '!' }) : null, p.name));
       const upTo = finishedUpTo(p.summary, today), span = t.start && t.start < t.target ? daysBetween(t.start, t.target) : 0;
       const share = span && upTo > t.start ? Math.min(1, daysBetween(t.start, upTo) / span) : 0;
       const bar = span ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` },
@@ -3161,7 +3213,8 @@ function mountCalendar(root) {
       const phases = blocks.map(it => {
         const c = it.card, kind = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
         const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
-        return el('span', { class: 'timeline-phase cal-phase ' + kind, title: says, style: `left:${at(clamp(it.from))};width:max(4px, calc(${at(clamp(it.to))} - ${at(clamp(it.from))}));top:${8 + it.lane * 20}px` },
+        return el('span', { class: 'timeline-phase cal-phase ' + kind, title: says + (skipped.has(c.id) ? ` Warning: phase ${skipped.get(c.id)} is Done but this is still open.` : ''), style: `left:${at(clamp(it.from))};width:max(4px, calc(${at(clamp(it.to))} - ${at(clamp(it.from))}));top:${8 + it.lane * 20}px` },
+          skipped.has(c.id) ? el('span', { class: 'phase-warn', text: '!' }) : null,
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
       });
       track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases,
@@ -3170,7 +3223,7 @@ function mountCalendar(root) {
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
       el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Finished so far', el('span', { class: 'cal-key-bar pale' }), 'Still to come', el('span', { class: 'cal-key-dot' }), 'Tentative launch date',
-        el('span', { class: 'cal-key-bar late' }), 'Past its target'), queue(projects)].filter(Boolean));
+        el('span', { class: 'cal-key-bar late' }), 'Past its target', el('span', { class: 'phase-warn cal-key-warn', text: '!' }), 'A phase was skipped'), queue(projects)].filter(Boolean));
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);
   }

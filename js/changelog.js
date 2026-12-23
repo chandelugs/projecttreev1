@@ -7,6 +7,8 @@
 export const SERVER_API = 11;
 
 export const CHANGELOG = [
+  { version: 51, date: '2026-12-23', items: [['Added', 'Skipped-phase warning: an amber “!” on a phase that is still open while a later phase is Done. It shows on the project strip, on the phase’s card, and beside the project’s name on the Calendar page.'], ['Changed', 'On the Calendar page, a bar’s solid stretch now stops at the first phase that is still open.']],
+    use: 'It is a warning only. Finish the phase, or mark it Done if it was skipped on purpose.' },
   { version: 50, date: '2026-12-23', api: 11, items: [['Added', 'Two switches on the Calendar page: “Phases” draws each project’s phases in place of its bar, and “Countdowns” adds the time left beside each launch date. Both are off until switched on.']],
     use: 'Use the switches above the timeline. They stay as you set them until you close or reload Project Tree.' },
   { version: 49, date: '2026-12-23', items: [['Changed', 'A tentative launch date is now marked at the launch end only, with a hollow dot ringed in yellow, on the Calendar page and on the project strip. Bars are no longer dashed.'], ['Added', 'Calendar bars show progress: solid up to the latest finished phase, pale for what is still to come. A project with no phases is solid up to today.']],

@@ -157,10 +157,33 @@ export function parseDate(text) {
 }
 // Every project gets one Documentation card: a requirement in every respect except that it
 // stands for a company process, cannot be deleted, and is left out of the requirement count.
+const phaseOrder = cards => cards.filter(c => isPhase(c)).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
+// Skipped phases: a phase is skipped when it is still open while a later-numbered phase is Done.
+// (Only Done counts: a later phase that has merely started may be running alongside on purpose.)
+// Returns a Map from the skipped phase's id to the number of the first later phase that is Done.
+export function skippedPhases(cards) {
+  const list = phaseOrder(cards), out = new Map();
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].status === 'done') continue;
+    const later = list.slice(i + 1).find(c => c.status === 'done' && (Number(c.phaseNo) || 0) > (Number(list[i].phaseNo) || 0));
+    if (later) out.set(list[i].id, later.phaseNo);
+  }
+  return out;
+}
 // The one rule for how much of a project's bar is drawn solid, used by the Calendar page:
-// with phases, up to the day the latest finished phase was finished; with none, up to today.
+// with phases, up to the day the last phase finished in unbroken order was finished (so the
+// solid stretch stops at the first phase still open); with no phases, up to today.
 // (The project strip follows the same rule: its finished phases are solid, or it fills to today.)
-export const finishedUpTo = (summary, today = todayISO()) => (summary && summary.phases > 0 ? summary.phasesDoneTo || '' : today);
+export function finishedUpTo(summary, today = todayISO()) {
+  if (!summary || !(summary.phases > 0)) return today;
+  if (!summary.phaseList) return summary.phasesDoneTo || '';
+  let upTo = '';
+  for (const c of phaseOrder(summary.phaseList)) {
+    if (c.status !== 'done') break;
+    if ((c.completedAt || today) > upTo) upTo = c.completedAt || today;
+  }
+  return upTo;
+}
 export const isPhase = card => card.type === 'requirement' && card.kind !== 'documentation' && flag(card.phase);
 // Lays a project's phases out in time, for the strip at the top of the project.
 //   - Phases run in phase-number order. A phase with no start date starts where the one before it ends.
@@ -178,27 +201,42 @@ export function layoutPhases(cards, start, target, today = todayISO()) {
   // on save), fall back to its end date if that has passed, otherwise to today.
   const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : iso(c.completedAt) || (iso(c.phaseEnd) && iso(c.phaseEnd) <= today ? iso(c.phaseEnd) : today));
   const items = [];
-  let cursor = start;
+  // cursor: where the next open phase starts. doneTo: where the last finished phase ended, which
+  // is where the next finished phase starts. Keeping them apart means a finished phase is always
+  // drawn in the past, and a phase still open is drawn from today, even when a later phase was
+  // finished first.
+  let cursor = start, doneTo = start;
   for (let i = 0; i < list.length; i++) {
     const c = list[i], done = c.status === 'done';
-    const from = iso(c.phaseStart) || cursor;
-    let to = fixedEnd(c), estimated = false;
-    if (!to) {
-      estimated = true;
-      // Count the phases sharing this stretch: this one, then each following phase that has
-      // neither a start date nor an end of its own. The stretch runs to the next fixed date.
-      let n = 1, horizon = target;
-      for (let j = i + 1; j < list.length; j++) {
-        if (iso(list[j].phaseStart)) { horizon = iso(list[j].phaseStart); break; }
-        if (fixedEnd(list[j])) { horizon = fixedEnd(list[j]); n++; break; }
-        n++;
+    let from, to, estimated = false;
+    if (done) {
+      to = fixedEnd(c);
+      from = iso(c.phaseStart) || doneTo;
+      if (from > to) from = to;
+      if (to > doneTo) doneTo = to;
+    } else {
+      from = iso(c.phaseStart) || cursor;
+      to = iso(c.phaseEnd);
+      if (!to) {
+        estimated = true;
+        // Count the open phases sharing this stretch: this one, then each following open phase with
+        // no dates of its own. The stretch runs to the next fixed date ahead, or to the launch.
+        const base = later(from, today);
+        let n = 1, horizon = target;
+        for (let j = i + 1; j < list.length; j++) {
+          const d = list[j];
+          if (d.status === 'done') continue;
+          if (iso(d.phaseStart)) { if (iso(d.phaseStart) > base) { horizon = iso(d.phaseStart); break; } continue; }
+          if (iso(d.phaseEnd)) { if (iso(d.phaseEnd) > base) { horizon = iso(d.phaseEnd); n++; break; } continue; }
+          n++;
+        }
+        const room = daysBetween(base, horizon);
+        to = room > 0 ? addDays(base, Math.max(1, Math.round(room / n))) : base;
       }
-      const base = later(from, today), room = daysBetween(base, horizon);
-      to = room > 0 ? addDays(base, Math.max(1, Math.round(room / n))) : base;
+      if (to < from) to = from;
     }
-    if (to < from) to = from;
     items.push({ card: c, from, to, done, estimated, late: !done && !estimated && to < today });
-    cursor = to;
+    if (to > cursor) cursor = to;
   }
   const ends = [];
   for (const it of items) {
