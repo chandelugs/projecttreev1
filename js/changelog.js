@@ -7,6 +7,8 @@
 export const SERVER_API = 10;
 
 export const CHANGELOG = [
+  { version: 49, date: '2026-12-23', items: [['Changed', 'A tentative launch date is now marked at the launch end only, with a hollow dot ringed in yellow, on the Calendar page and on the project strip. Bars are no longer dashed.'], ['Added', 'Calendar bars show progress: solid up to the latest finished phase, pale for what is still to come. A project with no phases is solid up to today.']],
+    use: 'Mark a phase Done to move a project’s solid stretch forward on the Calendar page.' },
   { version: 48, date: '2026-12-23', items: [['Added', 'A phase that starts on or after the launch date now shows in a short block to the right of the launch on the project strip. The block is not to scale.'], ['Changed', 'The queue on the Calendar page is closed until you open it.']],
     use: 'Give a post-launch phase a start date on or after the project’s target launch date.' },
   { version: 47, date: '2026-12-23', items: [['Added', 'Phases: tick “This is a phase of the project” on a requirement and give it a phase number. Start and end dates are optional.'], ['Added', 'Phases fill the timeline strip at the top of a project. Finished phases are solid, phases with fixed dates are outlined, and phases without an end date are hatched as estimates.'], ['Changed', 'Templates now carry phases and their numbers, without dates.']],

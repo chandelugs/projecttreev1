@@ -9,7 +9,7 @@
    the canvas screen is a slim top bar over an endless surface of cards. */
 :root {
   --bg: #f2f4f7; --surface: #ffffff; --canvas: #e8ebf0; --ink: #18212f; --muted: #5b6676;
-  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --urgent-bg: #fdecea; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
+  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --tentative: #e0a100; --urgent-bg: #fdecea; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
   --st-todo: #7a8494; --st-doing: #2f6fde; --st-done: #2a8c5c; --st-flagged: #d64a3a;
   --shadow: 0 1px 2px rgba(24,33,47,.08), 0 6px 18px rgba(24,33,47,.08);
   --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
@@ -22,7 +22,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --tentative: #ffcf40; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
     --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
     color-scheme: dark;
@@ -30,7 +30,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --tentative: #ffcf40; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
   --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -113,7 +113,8 @@ button, input, select { font: inherit; color: inherit; }
 .timeline-left { color: var(--ink); font-weight: 600; white-space: nowrap; }
 .timeline.late .timeline-left { color: var(--danger); }
 .timeline.late .timeline-fill { background: var(--danger); }
-.timeline.tentative .timeline-bar { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
+/* A tentative launch is marked at the launch end only: a hollow dot with a yellow ring. */
+.timeline-tentative { flex: 0 0 auto; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--tentative); background: var(--surface); margin: 0 -6px; }
 @media (max-width: 640px) { .timeline { flex-wrap: wrap; gap: 4px 10px; } .timeline-bar { flex-basis: 100%; order: 5; } }
 
 /* Phases on the strip. Finished: solid. Fixed dates: outlined. Estimated: hatched. Past its end date: red. */
@@ -140,25 +141,30 @@ button, input, select { font: inherit; color: inherit; }
 .cal-name:hover { background: var(--bg); }
 .cal-name-head { height: 44px; border-top: 0; cursor: default; }
 .cal-scroll { flex: 1 1 auto; overflow-x: auto; }
-.cal-track { position: relative; padding-right: 96px; box-sizing: border-box; }
+.cal-track { position: relative; padding-right: 160px; box-sizing: border-box; }
 .cal-months { position: relative; height: 44px; }
 .cal-month { position: absolute; top: 24px; padding-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
-.cal-grid { position: absolute; inset: 0 96px 0 0; pointer-events: none; }
+.cal-grid { position: absolute; inset: 0 160px 0 0; pointer-events: none; }
 .cal-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); opacity: .6; }
 .cal-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
 .cal-today-label { position: absolute; top: 4px; left: 5px; font-size: 10px; font-weight: 600; color: var(--ink); background: var(--surface); padding: 0 3px; border-radius: 3px; }
-.cal-row { position: relative; height: 36px; border-top: 1px solid var(--line); margin-right: -96px; }
-.cal-row > * { margin-right: 0; }
-.cal-bar { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--accent); }
+.cal-row { position: relative; height: 36px; border-top: 1px solid var(--line); }
+/* Carries the row's rule across the space kept free for the launch date. */
+.cal-row::after { content: ''; position: absolute; left: 100%; top: -1px; width: 160px; border-top: 1px solid var(--line); }
+.cal-bar { position: absolute; top: 14px; height: 8px; border-radius: 4px; }
 .cal-end { position: absolute; top: 0; height: 100%; display: flex; align-items: center; gap: 6px; }
 .cal-dot { width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); box-sizing: border-box; }
 .cal-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--surface); padding: 0 2px; }
-.cal-row.tentative .cal-bar, .cal-key-bar.tentative { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 10px); }
-.cal-row.tentative .cal-dot { background: var(--surface); border-color: var(--accent); }
-.cal-row.late .cal-bar, .cal-key-bar.late { background: var(--danger); }
+/* The bar is pale for the whole span and solid for the stretch that is finished. */
+.cal-bar { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); overflow: hidden; }
+.cal-bar-done { display: block; height: 100%; background: var(--accent); }
+.cal-row.tentative .cal-dot, .cal-key-dot { width: 16px; height: 16px; margin-left: -8px; background: var(--surface); border: 4px solid var(--tentative); }
+.cal-key-dot { display: inline-block; box-sizing: border-box; border-radius: 50%; margin-left: 10px; }
+.cal-key-bar.pale { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
+.cal-row.late .cal-bar { background: color-mix(in srgb, var(--danger) 28%, var(--surface)); }
+.cal-row.late .cal-bar-done, .cal-key-bar.late { background: var(--danger); }
 .cal-row.late .cal-dot { background: var(--danger); }
-.cal-row.late.tentative .cal-bar { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 10px); }
-.cal-row.late.tentative .cal-dot { background: var(--surface); border-color: var(--danger); }
+.cal-row.late.tentative .cal-dot { background: var(--surface); }
 .cal-row.late .cal-date { color: var(--danger); }
 .cal-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .cal-key-bar { display: inline-block; width: 28px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 10px; }
@@ -582,8 +588,9 @@ function deadlineBucket(card, today = todayISO()) {
 }
 function summarise(cards) {
   const today = todayISO();
-  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '' };
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '' };
   for (const c of cards) {
+    if (isPhase(c)) { s.phases++; if (c.status === 'done' && (c.completedAt || today) > s.phasesDoneTo) s.phasesDoneTo = c.completedAt || today; }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
@@ -601,6 +608,7 @@ function parseDate(text) {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
+const finishedUpTo = (summary, today = todayISO()) => (summary && summary.phases > 0 ? summary.phasesDoneTo || '' : today);
 const isPhase = card => card.type === 'requirement' && card.kind !== 'documentation' && flag(card.phase);
 function layoutPhases(cards, start, target, today = todayISO()) {
   const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
@@ -653,13 +661,15 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isPhase, layoutPhases, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, finishedUpTo, isPhase, layoutPhases, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __changelog = (() => {
 
 const SERVER_API = 10;
 
 const CHANGELOG = [
+  { version: 49, date: '2026-12-23', items: [['Changed', 'A tentative launch date is now marked at the launch end only, with a hollow dot ringed in yellow, on the Calendar page and on the project strip. Bars are no longer dashed.'], ['Added', 'Calendar bars show progress: solid up to the latest finished phase, pale for what is still to come. A project with no phases is solid up to today.']],
+    use: 'Mark a phase Done to move a project’s solid stretch forward on the Calendar page.' },
   { version: 48, date: '2026-12-23', items: [['Added', 'A phase that starts on or after the launch date now shows in a short block to the right of the launch on the project strip. The block is not to scale.'], ['Changed', 'The queue on the Calendar page is closed until you open it.']],
     use: 'Give a post-launch phase a start date on or after the project’s target launch date.' },
   { version: 47, date: '2026-12-23', items: [['Added', 'Phases: tick “This is a phase of the project” on a requirement and give it a phase number. Start and end dates are optional.'], ['Added', 'Phases fill the timeline strip at the top of a project. Finished phases are solid, phases with fixed dates are outlined, and phases without an end date are hatched as estimates.'], ['Changed', 'Templates now carry phases and their numbers, without dates.']],
@@ -2148,6 +2158,7 @@ function mountCanvas(root, source) {
     timeline.replaceChildren(...[
       t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
       bar || el('span', { class: 'spacer' }),
+      t.tentative ? el('span', { class: 'timeline-tentative', title: 'The launch date is tentative' }) : null,
       post,
       el('span', { class: 'timeline-end', text: 'Launch ' + formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }),
       el('strong', { class: 'timeline-left', text: t.text })].filter(Boolean));
@@ -3052,7 +3063,7 @@ return { digest, mountChanges };
 })();
 const __calendar = (() => {
 const { store } = __store;
-const { projectTimeline, formatDate, todayISO, daysBetween, addDays } = __schema;
+const { projectTimeline, finishedUpTo, formatDate, todayISO, daysBetween, addDays } = __schema;
 const { el, loaderAfter, run, toast, projectEditor } = __ui;
 const { nav } = __nav;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -3067,7 +3078,7 @@ function mountCalendar(root) {
     el('div', { class: 'report-inner cal-inner' },
       el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
       el('h1', { text: 'Calendar' }),
-      el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first.' }),
+      el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first. A bar is solid up to its latest finished phase, or up to today if the project has no phases.' }),
       body));
   root.replaceChildren(screen);
 
@@ -3117,13 +3128,16 @@ function mountCalendar(root) {
       const state = (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
       const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
       names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
-      const bar = t.start && t.start < t.target ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` }) : null;
+      const upTo = finishedUpTo(p.summary, today), span = t.start && t.start < t.target ? daysBetween(t.start, t.target) : 0;
+      const share = span && upTo > t.start ? Math.min(1, daysBetween(t.start, upTo) / span) : 0;
+      const bar = span ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` },
+        el('span', { class: 'cal-bar-done', style: `width:${(share * 100).toFixed(2)}%` })) : null;
       track.append(el('div', { class: 'cal-row' + state }, ...[bar,
-        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) }))].filter(Boolean)));
+        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
-      el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Start to target launch', el('span', { class: 'cal-key-bar tentative' }), 'Tentative target',
+      el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Finished so far', el('span', { class: 'cal-key-bar pale' }), 'Still to come', el('span', { class: 'cal-key-dot' }), 'Tentative launch date',
         el('span', { class: 'cal-key-bar late' }), 'Past its target'), queue(projects)].filter(Boolean));
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);

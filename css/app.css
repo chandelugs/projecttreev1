@@ -2,7 +2,7 @@
    the canvas screen is a slim top bar over an endless surface of cards. */
 :root {
   --bg: #f2f4f7; --surface: #ffffff; --canvas: #e8ebf0; --ink: #18212f; --muted: #5b6676;
-  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --urgent-bg: #fdecea; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
+  --line: #d6dbe3; --link: #98a2b2; --doc: #0d6e66; --new: #a8520a; --tentative: #e0a100; --urgent-bg: #fdecea; --accent: #2a3f8f; --on-accent: #ffffff; --danger: #c23b2c;
   --st-todo: #7a8494; --st-doing: #2f6fde; --st-done: #2a8c5c; --st-flagged: #d64a3a;
   --shadow: 0 1px 2px rgba(24,33,47,.08), 0 6px 18px rgba(24,33,47,.08);
   --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
@@ -15,7 +15,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+    --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --tentative: #ffcf40; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
     --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
     color-scheme: dark;
@@ -23,7 +23,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #12161d; --surface: #1d232d; --canvas: #0d1015; --ink: #e8ecf2; --muted: #9aa5b5;
-  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
+  --line: #2d3542; --link: #56617a; --doc: #58cfc2; --new: #f5b040; --tentative: #ffcf40; --urgent-bg: #3a2220; --accent: #9db0ff; --on-accent: #10162b; --danger: #ff8573;
   --st-todo: #8b96a6; --st-doing: #6b9cf2; --st-done: #4fb886; --st-flagged: #f0705f;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -106,7 +106,8 @@ button, input, select { font: inherit; color: inherit; }
 .timeline-left { color: var(--ink); font-weight: 600; white-space: nowrap; }
 .timeline.late .timeline-left { color: var(--danger); }
 .timeline.late .timeline-fill { background: var(--danger); }
-.timeline.tentative .timeline-bar { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
+/* A tentative launch is marked at the launch end only: a hollow dot with a yellow ring. */
+.timeline-tentative { flex: 0 0 auto; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--tentative); background: var(--surface); margin: 0 -6px; }
 @media (max-width: 640px) { .timeline { flex-wrap: wrap; gap: 4px 10px; } .timeline-bar { flex-basis: 100%; order: 5; } }
 
 /* Phases on the strip. Finished: solid. Fixed dates: outlined. Estimated: hatched. Past its end date: red. */
@@ -133,25 +134,30 @@ button, input, select { font: inherit; color: inherit; }
 .cal-name:hover { background: var(--bg); }
 .cal-name-head { height: 44px; border-top: 0; cursor: default; }
 .cal-scroll { flex: 1 1 auto; overflow-x: auto; }
-.cal-track { position: relative; padding-right: 96px; box-sizing: border-box; }
+.cal-track { position: relative; padding-right: 160px; box-sizing: border-box; }
 .cal-months { position: relative; height: 44px; }
 .cal-month { position: absolute; top: 24px; padding-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
-.cal-grid { position: absolute; inset: 0 96px 0 0; pointer-events: none; }
+.cal-grid { position: absolute; inset: 0 160px 0 0; pointer-events: none; }
 .cal-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); opacity: .6; }
 .cal-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
 .cal-today-label { position: absolute; top: 4px; left: 5px; font-size: 10px; font-weight: 600; color: var(--ink); background: var(--surface); padding: 0 3px; border-radius: 3px; }
-.cal-row { position: relative; height: 36px; border-top: 1px solid var(--line); margin-right: -96px; }
-.cal-row > * { margin-right: 0; }
-.cal-bar { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--accent); }
+.cal-row { position: relative; height: 36px; border-top: 1px solid var(--line); }
+/* Carries the row's rule across the space kept free for the launch date. */
+.cal-row::after { content: ''; position: absolute; left: 100%; top: -1px; width: 160px; border-top: 1px solid var(--line); }
+.cal-bar { position: absolute; top: 14px; height: 8px; border-radius: 4px; }
 .cal-end { position: absolute; top: 0; height: 100%; display: flex; align-items: center; gap: 6px; }
 .cal-dot { width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); box-sizing: border-box; }
 .cal-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--surface); padding: 0 2px; }
-.cal-row.tentative .cal-bar, .cal-key-bar.tentative { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 10px); }
-.cal-row.tentative .cal-dot { background: var(--surface); border-color: var(--accent); }
-.cal-row.late .cal-bar, .cal-key-bar.late { background: var(--danger); }
+/* The bar is pale for the whole span and solid for the stretch that is finished. */
+.cal-bar { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); overflow: hidden; }
+.cal-bar-done { display: block; height: 100%; background: var(--accent); }
+.cal-row.tentative .cal-dot, .cal-key-dot { width: 16px; height: 16px; margin-left: -8px; background: var(--surface); border: 4px solid var(--tentative); }
+.cal-key-dot { display: inline-block; box-sizing: border-box; border-radius: 50%; margin-left: 10px; }
+.cal-key-bar.pale { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
+.cal-row.late .cal-bar { background: color-mix(in srgb, var(--danger) 28%, var(--surface)); }
+.cal-row.late .cal-bar-done, .cal-key-bar.late { background: var(--danger); }
 .cal-row.late .cal-dot { background: var(--danger); }
-.cal-row.late.tentative .cal-bar { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 10px); }
-.cal-row.late.tentative .cal-dot { background: var(--surface); border-color: var(--danger); }
+.cal-row.late.tentative .cal-dot { background: var(--surface); }
 .cal-row.late .cal-date { color: var(--danger); }
 .cal-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .cal-key-bar { display: inline-block; width: 28px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 10px; }

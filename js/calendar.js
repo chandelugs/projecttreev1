@@ -2,7 +2,7 @@
 // timeline. A project appears here once an admin has given it a target date; nothing else
 // places it. Kept deliberately bare: a bar from start to launch, the launch date, and today.
 import { store } from './store.js';
-import { projectTimeline, formatDate, todayISO, daysBetween, addDays } from './schema.js';
+import { projectTimeline, finishedUpTo, formatDate, todayISO, daysBetween, addDays } from './schema.js';
 import { el, loaderAfter, run, toast, projectEditor } from './ui.js';
 import { nav } from './nav.js';
 
@@ -18,7 +18,7 @@ export function mountCalendar(root) {
     el('div', { class: 'report-inner cal-inner' },
       el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
       el('h1', { text: 'Calendar' }),
-      el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first.' }),
+      el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first. A bar is solid up to its latest finished phase, or up to today if the project has no phases.' }),
       body));
   root.replaceChildren(screen);
 
@@ -74,13 +74,17 @@ export function mountCalendar(root) {
       const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
       names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
       // Without a start date there is no bar to draw, only the launch marker.
-      const bar = t.start && t.start < t.target ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` }) : null;
+      // The finished stretch of the bar is solid and the rest is pale.
+      const upTo = finishedUpTo(p.summary, today), span = t.start && t.start < t.target ? daysBetween(t.start, t.target) : 0;
+      const share = span && upTo > t.start ? Math.min(1, daysBetween(t.start, upTo) / span) : 0;
+      const bar = span ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` },
+        el('span', { class: 'cal-bar-done', style: `width:${(share * 100).toFixed(2)}%` })) : null;
       track.append(el('div', { class: 'cal-row' + state }, ...[bar,
-        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) }))].filter(Boolean)));
+        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
-      el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Start to target launch', el('span', { class: 'cal-key-bar tentative' }), 'Tentative target',
+      el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Finished so far', el('span', { class: 'cal-key-bar pale' }), 'Still to come', el('span', { class: 'cal-key-dot' }), 'Tentative launch date',
         el('span', { class: 'cal-key-bar late' }), 'Past its target'), queue(projects)].filter(Boolean));
     // Open with today in view when the timeline is wider than the page.
     const x = daysBetween(from, today) / total * track.scrollWidth;

@@ -171,6 +171,7 @@ export function mountCanvas(root, source) {
     timeline.replaceChildren(...[
       t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
       bar || el('span', { class: 'spacer' }),
+      t.tentative ? el('span', { class: 'timeline-tentative', title: 'The launch date is tentative' }) : null,
       post,
       el('span', { class: 'timeline-end', text: 'Launch ' + formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }),
       el('strong', { class: 'timeline-left', text: t.text })].filter(Boolean));

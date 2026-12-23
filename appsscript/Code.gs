@@ -252,8 +252,14 @@ function toCard_(r) {
   return c;
 }
 function summarise_(cards, today) {
-  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '' };
+  // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '', phases: 0, phasesDoneTo: '' };
   cards.forEach(function (c) {
+    if (c.type === 'requirement' && c.kind !== 'documentation' && bool_(c.phase)) {
+      s.phases++;
+      const at = String(c.completedAt || today);
+      if (c.status === 'done' && at > s.phasesDoneTo) s.phasesDoneTo = at;
+    }
     if (!(c.type === 'requirement' && c.kind === 'documentation')) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') return;

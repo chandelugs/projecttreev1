@@ -133,8 +133,10 @@ export function deadlineBucket(card, today = todayISO()) {
 // Health of a set of cards, read from their deadlines and priorities.
 export function summarise(cards) {
   const today = todayISO();
-  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '' };
+  // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '' };
   for (const c of cards) {
+    if (isPhase(c)) { s.phases++; if (c.status === 'done' && (c.completedAt || today) > s.phasesDoneTo) s.phasesDoneTo = c.completedAt || today; }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
@@ -155,6 +157,10 @@ export function parseDate(text) {
 }
 // Every project gets one Documentation card: a requirement in every respect except that it
 // stands for a company process, cannot be deleted, and is left out of the requirement count.
+// The one rule for how much of a project's bar is drawn solid, used by the Calendar page:
+// with phases, up to the day the latest finished phase was finished; with none, up to today.
+// (The project strip follows the same rule: its finished phases are solid, or it fills to today.)
+export const finishedUpTo = (summary, today = todayISO()) => (summary && summary.phases > 0 ? summary.phasesDoneTo || '' : today);
 export const isPhase = card => card.type === 'requirement' && card.kind !== 'documentation' && flag(card.phase);
 // Lays a project's phases out in time, for the strip at the top of the project.
 //   - Phases run in phase-number order. A phase with no start date starts where the one before it ends.
