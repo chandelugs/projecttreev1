@@ -20,6 +20,8 @@ export const LEGEND = [
       card: requirement({ title: 'Colour range confirmed', status: 'doing', assignee: 'Cindy' }) },
     { term: 'Task', caption: 'A piece of work, usually linked to a requirement.', covers: ['type:task'],
       card: task({ title: 'Shortlist six colourways', status: 'doing', assignee: 'Cindy', due: addDays(todayISO(), 9) }) },
+    { term: 'Phase', caption: 'A requirement with a place in time. It carries its phase number and dates, and appears on the timeline at the top of its project. Mark it Done when the phase is finished.', covers: ['kind:phase', 'mark:phase'],
+      card: requirement({ title: 'Sampling and validation', phase: true, phaseNo: '5', phaseStart: '2027-02-01', phaseEnd: '2027-03-15' }) },
     { term: 'Documentation', caption: 'One per project, added automatically. It cannot be deleted. Keep the Drive folder and Slack thread here.', covers: ['kind:documentation', 'mark:links'],
       card: requirement({ kind: 'documentation', title: 'Documentation', links: 'Drive folder | https://drive.google.com/\nSlack thread | https://slack.com/' }) },
   ] },

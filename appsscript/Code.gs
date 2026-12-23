@@ -380,7 +380,8 @@ function project_(me, pid) {
 // A template is an ordinary project marked template = TRUE. Its cards are copied into another
 // project on request. A copy keeps titles, types, notes, links and how the cards are linked
 // to each other. It never copies status, assignee, dates or "not yet seen" marks: assigning is
-// a deliberate act. The template's Documentation card is not copied; anything linked to it is
+// a deliberate act. Phases stay phases and keep their numbers, without dates.
+// The template's Documentation card is not copied; anything linked to it is
 // linked to the target project's own Documentation card.
 function template_(me, id) {
   const p = project_(me, id);
@@ -393,13 +394,15 @@ function copyCards_(me, source, target) {
   const targetDoc = t.rows.filter(function (r) { return r.projectId === target.id && r.kind === 'documentation'; })[0];
   const map = {};
   from.forEach(function (r) { map[r.id] = r.kind === 'documentation' ? (targetDoc ? targetDoc.id : '') : Utilities.getUuid().slice(0, 8); });
-  ['kind', 'links', 'notes', 'fromTemplate', 'issuer'].forEach(function (k) { if (t.headers.indexOf(k) < 0) { t.headers.push(k); t.sh.getRange(1, t.headers.length).setValue(k); } });
+  ['kind', 'links', 'notes', 'fromTemplate', 'issuer', 'phase', 'phaseNo'].forEach(function (k) { if (t.headers.indexOf(k) < 0) { t.headers.push(k); t.sh.getRange(1, t.headers.length).setValue(k); } });
   const now = new Date(), rows = [];
   from.forEach(function (r) {
     if (r.kind === 'documentation') return;
     const o = { id: map[r.id], projectId: target.id, type: r.type, title: r.title, status: 'todo', notes: r.notes || '', links: r.links || '',
       requirements: String(r.requirements || '').split(',').map(function (x) { return map[x] || ''; }).filter(String).join(','),
-      fromTemplate: source.id, issuer: me.email, updatedAt: now, updatedBy: me.email };
+      fromTemplate: source.id, issuer: me.email, updatedAt: now, updatedBy: me.email,
+      // A phase stays a phase, with its number. Its dates are never copied.
+      phase: bool_(r.phase) ? true : '', phaseNo: r.phaseNo || '' };
     rows.push(t.headers.map(function (h) { return o[h] === undefined ? '' : safe_(o[h]); }));
   });
   if (rows.length) t.sh.getRange(t.sh.getLastRow() + 1, 1, rows.length, t.headers.length).setValues(rows);

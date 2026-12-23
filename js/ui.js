@@ -252,7 +252,9 @@ export function cardEditor(card, isNew, ctx = {}) {
     const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
     const note = el('p', { class: 'form-note', role: 'status', hidden: true });
     const fail = message => { error.textContent = message; error.hidden = false; };
-    const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.kind === 'links' && ctx.hideLinks));
+    const fields = FIELDS.filter(f => (!f.onlyFor || f.onlyFor === card.type) && !(f.notFor && f.notFor === card.kind) && !(f.kind === 'links' && ctx.hideLinks));
+    // Fields with "when" only show while the tick they depend on is ticked.
+    const wraps = {}, showWhen = () => { for (const f of fields) if (f.when && wraps[f.id]) wraps[f.id].hidden = !(readers[f.when] && readers[f.when]()); };
     let titleInput = null, refillLinks = null, projectSelect = null;
     // ctx.projectChoice = { options: [{ id, name }], value } adds a Project choice at the top, for a
     // task captured on a person's canvas. "No project yet" is allowed. When a project is picked,
@@ -281,6 +283,17 @@ export function cardEditor(card, isNew, ctx = {}) {
       const touch = () => dirty.add(f.id);
       wrap.addEventListener('input', touch);
       wrap.addEventListener('change', touch);
+      wraps[f.id] = wrap;
+      if (f.kind === 'check') {
+        const box = el('input', { id, type: 'checkbox' });
+        setters[f.id] = v => { box.checked = flag(v); showWhen(); };
+        readers[f.id] = () => box.checked;
+        box.addEventListener('change', showWhen);
+        wrap.append(el('label', { class: 'check-inline', for: id }, box, f.label));
+        setters[f.id](card[f.id]);
+        grid.append(wrap);
+        continue;
+      }
       if (f.kind === 'links') {
         const list = el('div', { class: 'link-list', role: 'group', 'aria-label': f.label });
         // (Re)builds the tick list. Used again when a project is chosen for a task that had none.
@@ -352,6 +365,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       setters[f.id](card[f.id]);
       grid.append(wrap);
     }
+    showWhen();
     const typeLabel = isDocumentation(card) ? 'Documentation' : (FIELDS.find(f => f.id === 'type').options.find(o => o.id === card.type) || {}).label || 'card';
     const heading = (isNew ? 'New ' : 'Edit ') + typeLabel.toLowerCase();
     const del = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete' });
@@ -367,7 +381,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       el('div', { class: 'modal-actions' }, isNew || ctx.canDelete === false ? null : del, extra, el('span', { class: 'spacer' }), cancel, save));
     const close = openModal(modal);
     const done = v => { closed = true; close(); resolve(v); };
-    const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);
+    const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || (typeof a === 'boolean' || typeof b === 'boolean' ? flag(a) === flag(b) : String(a ?? '') === String(b ?? '')) || (Array.isArray(a) && !a.length && !b) || (Array.isArray(b) && !b.length && !a);
     // A task that already has a project: fetch what it can link to there, then tick its current links.
     if (startProject && refillLinks && ctx.loadTargets) {
       refillLinks([], 'Loading what this task can link to…');
@@ -399,6 +413,10 @@ export function cardEditor(card, isNew, ctx = {}) {
       } catch (err) { fail(err.message); return; }
       const next = { ...base, ...changed };
       if (!next.title) { fail('Give the card a title.'); if (titleInput) titleInput.focus(); return; }
+      if (readers.phase && flag(next.phase)) {
+        if (!/^[1-9]\d?$/.test(String(next.phaseNo || ''))) { fail('Give the phase a number from 1 to 99. It sets the order of phases on the timeline.'); return; }
+        if (next.phaseStart && next.phaseEnd && next.phaseEnd < next.phaseStart) { fail('The phase end date cannot be before its start date.'); return; }
+      }
       done({ action: 'save', card: next, changed, base, projectId: projectSelect ? projectSelect.value : undefined,
         links: readers.requirements ? readers.requirements() : undefined });
     });

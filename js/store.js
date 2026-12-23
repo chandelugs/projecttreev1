@@ -2,7 +2,7 @@
 //  - remote: the team's Google Sheet, reached through Apps Script (appsscript/Code.gs)
 //  - local:  this browser's storage, used for previews and development
 // Shared data (projects, cards) and per-user data (views) are kept apart on purpose.
-import { summarise, todayISO } from './schema.js';
+import { summarise, todayISO, flag } from './schema.js';
 
 const remote = typeof google !== 'undefined' && !!(google.script && google.script.run);
 
@@ -136,7 +136,8 @@ function copyCardsLocal(source, target) {
   for (const c of from) {
     if (c.kind === 'documentation') continue;
     list.push({ id: map[c.id], type: c.type, title: c.title, status: 'todo', assignee: '', due: '', notes: c.notes || '', links: c.links || '',
-      requirements: (c.requirements || []).map(x => map[x]).filter(Boolean), fromTemplate: source.id, completedAt: '' });
+      requirements: (c.requirements || []).map(x => map[x]).filter(Boolean), fromTemplate: source.id, completedAt: '',
+      phase: flag(c.phase), phaseNo: c.phaseNo || '', phaseStart: '', phaseEnd: '' });
     added++;
   }
   const mine = (db.views[source.id] || {}).positions || {}, there = (db.views[target.id] || {}).positions || {};

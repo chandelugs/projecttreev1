@@ -54,6 +54,12 @@ export const FIELDS = [
   { id: 'due', label: 'Due date', kind: 'date' },
   // Priority was removed from cards in version 43: nobody was using it. Values already saved stay
   // in the Sheet's "priority" column, so the field can be brought back by restoring its row here.
+  // A phase is a requirement with a place in time. The tick turns a requirement into a phase;
+  // the three fields after it only apply, and only show, when it is ticked. Both dates are optional.
+  { id: 'phase', label: 'This is a phase of the project', kind: 'check', onlyFor: 'requirement', notFor: 'documentation', wide: true },
+  { id: 'phaseNo', label: 'Phase number', kind: 'text', onlyFor: 'requirement', notFor: 'documentation', when: 'phase', wide: true },
+  { id: 'phaseStart', label: 'Phase start date', kind: 'date', onlyFor: 'requirement', notFor: 'documentation', when: 'phase' },
+  { id: 'phaseEnd', label: 'Phase end date', kind: 'date', onlyFor: 'requirement', notFor: 'documentation', when: 'phase' },
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
   // Clickable links (a Drive folder, a Slack thread). Stored as one "Name | https://…" per line.
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
@@ -149,6 +155,54 @@ export function parseDate(text) {
 }
 // Every project gets one Documentation card: a requirement in every respect except that it
 // stands for a company process, cannot be deleted, and is left out of the requirement count.
+export const isPhase = card => card.type === 'requirement' && card.kind !== 'documentation' && flag(card.phase);
+// Lays a project's phases out in time, for the strip at the top of the project.
+//   - Phases run in phase-number order. A phase with no start date starts where the one before it ends.
+//   - A finished phase (status Done) ends on the day it was marked Done.
+//   - A phase with no end date is an estimate: a run of such phases shares the time up to the
+//     next fixed date (the next phase's start date, or the launch) equally. An estimate never
+//     ends before today, because an unfinished phase cannot have finished in the past.
+//   - Phases whose dates overlap are put on separate lanes, so nothing is drawn over anything else.
+// Returns { items: [{ card, from, to, lane, done, estimated, late }], lanes }, dates as YYYY-MM-DD.
+export function layoutPhases(cards, start, target, today = todayISO()) {
+  const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
+  const list = cards.filter(isPhase).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
+  const later = (a, b) => (a > b ? a : b);
+  // A finished phase ends on the day it was marked Done. Until that day is known (it is recorded
+  // on save), fall back to its end date if that has passed, otherwise to today.
+  const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : iso(c.completedAt) || (iso(c.phaseEnd) && iso(c.phaseEnd) <= today ? iso(c.phaseEnd) : today));
+  const items = [];
+  let cursor = start;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i], done = c.status === 'done';
+    const from = iso(c.phaseStart) || cursor;
+    let to = fixedEnd(c), estimated = false;
+    if (!to) {
+      estimated = true;
+      // Count the phases sharing this stretch: this one, then each following phase that has
+      // neither a start date nor an end of its own. The stretch runs to the next fixed date.
+      let n = 1, horizon = target;
+      for (let j = i + 1; j < list.length; j++) {
+        if (iso(list[j].phaseStart)) { horizon = iso(list[j].phaseStart); break; }
+        if (fixedEnd(list[j])) { horizon = fixedEnd(list[j]); n++; break; }
+        n++;
+      }
+      const base = later(from, today), room = daysBetween(base, horizon);
+      to = room > 0 ? addDays(base, Math.max(1, Math.round(room / n))) : base;
+    }
+    if (to < from) to = from;
+    items.push({ card: c, from, to, done, estimated, late: !done && !estimated && to < today });
+    cursor = to;
+  }
+  const ends = [];
+  for (const it of items) {
+    let lane = ends.findIndex(e => e <= it.from);
+    if (lane < 0) lane = ends.length;
+    ends[lane] = it.to;
+    it.lane = lane;
+  }
+  return { items, lanes: ends.length };
+}
 export const isDocumentation = card => card.type === 'requirement' && card.kind === 'documentation';
 // Links text <-> list. Only https:// addresses are kept, so a link can never run anything.
 export function parseLinks(text) {

@@ -106,7 +106,7 @@ if shutil.which('node'):
         raise SystemExit('Build stopped: could not read the legend.\n' + probe.stderr[-600:])
     info = json.loads(probe.stdout)
     marks = set(re.findall(r"mark\('([\w-]+)'", (root / 'js' / 'card.js').read_text()))
-    needed = [f'type:{t}' for t in info['types']] + ['kind:documentation'] + [f'status:{x}' for x in info['statuses']] + [f'mark:{m}' for m in sorted(marks)]
+    needed = [f'type:{t}' for t in info['types']] + ['kind:documentation', 'kind:phase'] + [f'status:{x}' for x in info['statuses']] + [f'mark:{m}' for m in sorted(marks)]
     missing = [n for n in needed if n not in info['covers']]
     if missing:
         raise SystemExit('Build stopped: the legend (js/legendinfo.js) has no entry for: ' + ', '.join(missing))

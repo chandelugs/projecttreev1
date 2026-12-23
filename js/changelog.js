@@ -7,6 +7,8 @@
 export const SERVER_API = 10;
 
 export const CHANGELOG = [
+  { version: 47, date: '2026-12-23', items: [['Added', 'Phases: tick “This is a phase of the project” on a requirement and give it a phase number. Start and end dates are optional.'], ['Added', 'Phases fill the timeline strip at the top of a project. Finished phases are solid, phases with fixed dates are outlined, and phases without an end date are hatched as estimates.'], ['Changed', 'Templates now carry phases and their numbers, without dates.']],
+    use: 'The strip shows phases once the project has a start date and a target launch date. Mark a phase Done when it is finished. Click a phase on the strip to find its card.' },
   { version: 46, date: '2026-12-23', items: [['Added', 'A queue on the Calendar page: projects with no target launch date yet. Admins can set a project’s dates from there.'], ['Added', 'A “← Calendar” button on a project opened from the Calendar page.']],
     use: 'In the queue, “Set dates” opens the project’s details. Once a target launch date is saved, the project moves onto the timeline.' },
   { version: 45, date: '2026-12-23', items: [['Added', 'Calendar page: every project with a target launch date on one horizontal timeline, earliest launch first.'], ['Added', 'A “Set dates” reminder at the top of a project that has no target launch date, shown to admins.']],

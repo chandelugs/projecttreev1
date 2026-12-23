@@ -2,7 +2,7 @@
 // shows cards exactly as they really look.
 // Every visual marker a card can carry goes through the mark helper below. The build reads those
 // names and refuses to finish unless the legend (js/legendinfo.js) explains each one.
-import { CARD_TYPES, STATUSES, labelOf, formatDate, dueState, dueDayName, isDocumentation, parseLinks, flag } from './schema.js';
+import { CARD_TYPES, STATUSES, labelOf, formatDate, dueState, dueDayName, isDocumentation, isPhase, parseLinks, flag } from './schema.js';
 import { el } from './ui.js';
 
 const mark = (name, node) => { node.dataset.mark = name; return node; };
@@ -15,7 +15,8 @@ const mark = (name, node) => { node.dataset.mark = name; return node; };
 export function drawCard(node, card, opts = {}) {
   node.dataset.type = card.type;
   node.dataset.status = card.status;
-  node.dataset.kind = isDocumentation(card) ? 'documentation' : '';
+  const phase = isPhase(card);
+  node.dataset.kind = isDocumentation(card) ? 'documentation' : phase ? 'phase' : '';
   const meta = el('div', { class: 'card-meta' }, el('span', { class: 'pill', text: labelOf(STATUSES, card.status) }));
   if (card.assignee) meta.append(el('b', { text: card.assignee }));
   // Deadline urgency, strongest first: overdue and due today get a solid label and a tinted
@@ -46,12 +47,16 @@ export function drawCard(node, card, opts = {}) {
     : opts.showProject
     ? (opts.onProject ? el('button', { class: 'card-type card-project', type: 'button', text: card.projectName || '', 'aria-label': 'Open project ' + (card.projectName || ''), onclick: opts.onProject })
       : el('span', { class: 'card-type card-project', text: card.projectName || '' }))
+    : phase ? mark('phase', el('span', { class: 'card-type', text: 'Phase' + (card.phaseNo ? ' ' + card.phaseNo : '') }))
     : el('span', { class: 'card-type', text: isDocumentation(card) ? 'Documentation' : labelOf(CARD_TYPES, card.type) });
+  // A phase states its dates, or says that they are not fixed.
+  const phaseDates = !phase || opts.showProject ? null : el('div', { class: 'card-phase-dates', text: card.phaseStart && card.phaseEnd ? formatDate(card.phaseStart) + ' to ' + formatDate(card.phaseEnd)
+    : card.phaseStart ? 'Starts ' + formatDate(card.phaseStart) + ' · end not fixed' : card.phaseEnd ? 'Ends ' + formatDate(card.phaseEnd) : 'Dates not fixed' });
   const body = el('div', { class: 'card-body' },
     el('div', { class: 'card-top' },
       typeLabel,
       opts.onEdit ? el('button', { class: 'card-edit', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + card.title, onclick: opts.onEdit }) : null),
-    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), meta,
+    newBadge, partOf, el('div', { class: 'card-title', text: card.title }), phaseDates, meta,
     card.notes ? mark('notes', el('div', { class: 'card-notes', text: card.notes })) : null, linkList);
   node.replaceChildren(body);
   if (opts.resizable) node.append(el('div', { class: 'card-resize', title: 'Drag to resize' }));

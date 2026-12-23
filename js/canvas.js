@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, projectTimeline, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
+import { FIELDS, projectTimeline, layoutPhases, daysBetween, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, chooseDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
@@ -128,7 +128,9 @@ export function mountCanvas(root, source) {
   // The project's timeline: a thin strip above the bar, from the start date to the target launch
   // date, filled up to today. Shown only when the project has a target date.
   const timeline = el('div', { class: 'timeline', hidden: true });
-  function showTimeline(p) {
+  let timelineProject = null;
+  function showTimeline(p = timelineProject) {
+    timelineProject = p;
     const t = !byAssignee && p && !p.template ? projectTimeline(p) : null;
     // No target date yet: admins get a quiet reminder with a way to set one; everyone else sees nothing.
     const remind = !t && !byAssignee && p && !p.template && store.me.admin;
@@ -139,9 +141,25 @@ export function mountCanvas(root, source) {
         el('button', { class: 'timeline-set', type: 'button', text: 'Set dates', onclick: () => editProject() }));
     }
     if (!t) return;
-    const bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
-      el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }),
-      t.notStarted || t.late ? null : el('div', { class: 'timeline-today', style: `left:${(t.progress * 100).toFixed(2)}%`, title: 'Today' }));
+    const today = t.notStarted || t.late ? null : el('div', { class: 'timeline-today', style: `left:${(t.progress * 100).toFixed(2)}%`, title: 'Today' });
+    let bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
+      el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }), today);
+    // With phases, the strip is drawn from them: one block per phase between the start date and
+    // the launch, on as many lanes as overlapping dates need. Each block opens its phase card.
+    const plan = t.progress === null ? null : layoutPhases([...cards.values()], t.start, t.target);
+    if (plan && plan.items.length) {
+      const total = daysBetween(t.start, t.target), pct = iso => Math.min(100, Math.max(0, daysBetween(t.start, iso) / total * 100));
+      bar = el('div', { class: 'timeline-phases', style: `height:${plan.lanes * 20 - 2}px` }, ...plan.items.map(it => {
+        const left = pct(it.from), width = pct(it.to) - left, c = it.card;
+        if (it.from >= t.target || it.to <= t.start) return null;
+        const state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
+        const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
+        return el('button', { class: 'timeline-phase ' + state, type: 'button', title: says, 'aria-label': says,
+          style: `left:${left.toFixed(2)}%;width:${Math.max(width, 0.6).toFixed(2)}%;top:${it.lane * 20}px`,
+          onclick: () => { if (cards.has(c.id)) { commands.select([c.id]); flyTo(fitView(view.positions, [c.id])); } } },
+          el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
+      }).filter(Boolean), today);
+    }
     timeline.className = 'timeline' + (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
     timeline.replaceChildren(...[
       t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
@@ -336,6 +354,7 @@ export function mountCanvas(root, source) {
     nodes.get(id).style.transform = `translate(${p.x}px, ${p.y}px)`;
   }
   function syncLinks() {
+    if (timelineProject) showTimeline();
     const want = new Set();
     for (const c of cards.values()) {
       if (c.type !== 'task') continue;
