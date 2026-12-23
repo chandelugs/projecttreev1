@@ -7,6 +7,8 @@
 export const SERVER_API = 10;
 
 export const CHANGELOG = [
+  { version: 45, date: '2026-12-23', items: [['Added', 'Calendar page: every project with a target launch date on one horizontal timeline, earliest launch first.'], ['Added', 'A “Set dates” reminder at the top of a project that has no target launch date, shown to admins.']],
+    use: 'Open it with the Calendar button on the Project Tree page. Click a project’s name there to open it. A project appears once it has a target launch date.' },
   { version: 44, date: '2026-12-23', items: [['Added', 'Project dates: a start date and a target launch date, with a tick to mark the target as tentative. Only admins can set them.'], ['Added', 'A thin timeline strip at the top of each project that has a target date, showing today’s position and the time left.']],
     use: 'Set the dates in a project’s Edit dialog. Time left is counted in calendar days, and shown in weeks when more than two weeks away.' },
   { version: 43, date: '2026-12-22', api: 10, items: [['Added', 'Templates: projects kept as patterns, whose cards can be copied into a new project or added to an existing one.'], ['Added', '“Save as template” in a project’s Edit dialog.'], ['Removed', 'Priority on cards, and “Group by priority”. Nobody was using it; saved values are kept in the Sheet.']],

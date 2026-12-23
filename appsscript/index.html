@@ -116,6 +116,40 @@ button, input, select { font: inherit; color: inherit; }
 .timeline.tentative .timeline-bar { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
 @media (max-width: 640px) { .timeline { flex-wrap: wrap; gap: 4px 10px; } .timeline-bar { flex-basis: 100%; order: 5; } }
 
+.timeline-set { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+
+/* Calendar page: one row per project on a shared horizontal timeline */
+.report-inner.cal-inner { max-width: 1280px; width: 100%; }
+.cal-wrap { display: flex; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.cal-names { flex: 0 0 clamp(120px, 22%, 260px); border-right: 1px solid var(--line); }
+.cal-name { display: block; width: 100%; height: 36px; padding: 0 12px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 14px; color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cal-name:hover { background: var(--bg); }
+.cal-name-head { height: 44px; border-top: 0; cursor: default; }
+.cal-scroll { flex: 1 1 auto; overflow-x: auto; }
+.cal-track { position: relative; padding-right: 96px; box-sizing: border-box; }
+.cal-months { position: relative; height: 44px; }
+.cal-month { position: absolute; top: 24px; padding-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.cal-grid { position: absolute; inset: 0 96px 0 0; pointer-events: none; }
+.cal-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); opacity: .6; }
+.cal-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+.cal-today-label { position: absolute; top: 4px; left: 5px; font-size: 10px; font-weight: 600; color: var(--ink); background: var(--surface); padding: 0 3px; border-radius: 3px; }
+.cal-row { position: relative; height: 36px; border-top: 1px solid var(--line); margin-right: -96px; }
+.cal-row > * { margin-right: 0; }
+.cal-bar { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--accent); }
+.cal-end { position: absolute; top: 0; height: 100%; display: flex; align-items: center; gap: 6px; }
+.cal-dot { width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); box-sizing: border-box; }
+.cal-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--surface); padding: 0 2px; }
+.cal-row.tentative .cal-bar, .cal-key-bar.tentative { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 10px); }
+.cal-row.tentative .cal-dot { background: var(--surface); border-color: var(--accent); }
+.cal-row.late .cal-bar, .cal-key-bar.late { background: var(--danger); }
+.cal-row.late .cal-dot { background: var(--danger); }
+.cal-row.late.tentative .cal-bar { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 10px); }
+.cal-row.late.tentative .cal-dot { background: var(--surface); border-color: var(--danger); }
+.cal-row.late .cal-date { color: var(--danger); }
+.cal-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+.cal-key-bar { display: inline-block; width: 28px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 10px; }
+.cal-key-bar:first-child { margin-left: 0; }
+
 /* Canvas screen */
 .topbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 8px;
@@ -564,6 +598,8 @@ const __changelog = (() => {
 const SERVER_API = 10;
 
 const CHANGELOG = [
+  { version: 45, date: '2026-12-23', items: [['Added', 'Calendar page: every project with a target launch date on one horizontal timeline, earliest launch first.'], ['Added', 'A “Set dates” reminder at the top of a project that has no target launch date, shown to admins.']],
+    use: 'Open it with the Calendar button on the Project Tree page. Click a project’s name there to open it. A project appears once it has a target launch date.' },
   { version: 44, date: '2026-12-23', items: [['Added', 'Project dates: a start date and a target launch date, with a tick to mark the target as tentative. Only admins can set them.'], ['Added', 'A thin timeline strip at the top of each project that has a target date, showing today’s position and the time left.']],
     use: 'Set the dates in a project’s Edit dialog. Time left is counted in calendar days, and shown in weeks when more than two weeks away.' },
   { version: 43, date: '2026-12-22', api: 10, items: [['Added', 'Templates: projects kept as patterns, whose cards can be copied into a new project or added to an existing one.'], ['Added', '“Save as template” in a project’s Edit dialog.'], ['Removed', 'Priority on cards, and “Group by priority”. Nobody was using it; saved values are kept in the Sheet.']],
@@ -1624,7 +1660,8 @@ function mountProjects(root) {
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
       el('header', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-        el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() })),
+        el('div', { class: 'topbar-group' }, el('button', { class: 'btn', type: 'button', text: 'Calendar', 'aria-label': 'Open the calendar of project launch dates', onclick: () => nav.go('calendar') }),
+          el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() }))),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       templateSection,
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),
@@ -1980,7 +2017,13 @@ function mountCanvas(root, source) {
   const timeline = el('div', { class: 'timeline', hidden: true });
   function showTimeline(p) {
     const t = !byAssignee && p && !p.template ? projectTimeline(p) : null;
-    timeline.hidden = !t;
+    const remind = !t && !byAssignee && p && !p.template && store.me.admin;
+    timeline.hidden = !t && !remind;
+    if (remind) {
+      timeline.className = 'timeline';
+      timeline.replaceChildren(el('span', { class: 'timeline-end', text: 'No target launch date yet.' }),
+        el('button', { class: 'timeline-set', type: 'button', text: 'Set dates', onclick: () => editProject() }));
+    }
     if (!t) return;
     const bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
       el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }),
@@ -2888,6 +2931,72 @@ function mountChanges(root) {
 
 return { digest, mountChanges };
 })();
+const __calendar = (() => {
+const { store } = __store;
+const { projectTimeline, formatDate, todayISO, daysBetween, addDays } = __schema;
+const { el, loaderAfter, run } = __ui;
+const { nav } = __nav;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_WIDTH = 84;
+const firstOfMonth = iso => iso.slice(0, 8) + '01';
+const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
+
+function mountCalendar(root) {
+  let alive = true;
+  const body = el('div', { class: 'cal-body' });
+  const screen = el('div', { class: 'screen report' },
+    el('div', { class: 'report-inner cal-inner' },
+      el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
+      el('h1', { text: 'Calendar' }),
+      el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first.' }),
+      body));
+  root.replaceChildren(screen);
+
+  function render(projects) {
+    const today = todayISO();
+    const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
+      .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
+    if (!rows.length) {
+      body.replaceChildren(el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set one in a project’s Edit dialog and it will appear here.' : '') }));
+      return;
+    }
+    let from = today, to = today;
+    for (const { t } of rows) { if ((t.start || t.target) < from) from = t.start || t.target; if (t.target > to) to = t.target; }
+    from = firstOfMonth(from); to = nextMonth(to);
+    const total = daysBetween(from, to), at = iso => (daysBetween(from, iso) / total * 100).toFixed(3) + '%';
+    const months = [];
+    for (let m = from; m < to; m = nextMonth(m)) months.push(m);
+    const head = el('div', { class: 'cal-months', 'aria-hidden': 'true' }, ...months.map(m => el('span', { class: 'cal-month', style: `left:${at(m)}`,
+      text: MONTHS[Number(m.slice(5, 7)) - 1] + (m.slice(5, 7) === '01' || m === from ? ' ' + m.slice(0, 4) : '') })));
+    const grid = el('div', { class: 'cal-grid', 'aria-hidden': 'true' }, ...months.map(m => el('span', { class: 'cal-line', style: `left:${at(m)}` })),
+      el('span', { class: 'cal-today', style: `left:${at(today)}` }, el('span', { class: 'cal-today-label', text: 'Today' })));
+    const track = el('div', { class: 'cal-track', style: `min-width:${months.length * MONTH_WIDTH}px` }, head, grid);
+    const names = el('div', { class: 'cal-names' }, el('div', { class: 'cal-name cal-name-head' }));
+    for (const { p, t } of rows) {
+      const state = (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
+      const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
+      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => nav.go('p-' + p.id) }));
+      const bar = t.start && t.start < t.target ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` }) : null;
+      track.append(el('div', { class: 'cal-row' + state }, ...[bar,
+        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) }))].filter(Boolean)));
+    }
+    const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
+    body.replaceChildren(el('div', { class: 'cal-wrap' }, names, scroller),
+      el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Start to target launch', el('span', { class: 'cal-key-bar tentative' }), 'Tentative target',
+        el('span', { class: 'cal-key-bar late' }), 'Past its target'));
+    const x = daysBetween(from, today) / total * track.scrollWidth;
+    scroller.scrollLeft = Math.max(0, x - 120);
+  }
+
+  const cached = store.peekProjects();
+  if (cached) render(cached);
+  const clear = cached ? () => {} : loaderAfter(body, () => el('div', { class: 'skeleton' }));
+  run(store.listProjects()).then(list => { clear(); if (alive && list) render(list); });
+  return () => { alive = false; };
+}
+
+return { mountCalendar };
+})();
 const __main = (() => {
 const { store } = __store;
 const { nav } = __nav;
@@ -2897,6 +3006,7 @@ const { mountProjects } = __projects;
 const { mountCanvas } = __canvas;
 const { mountCompleted } = __completed;
 const { mountChanges } = __changes;
+const { mountCalendar } = __calendar;
 const { closeLegend } = __legend;
 const { applyTheme, currentTheme } = __theme;
 applyTheme(currentTheme());
@@ -2914,6 +3024,7 @@ function route() {
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });
   else if (r === 'completed' && store.me.admin) unmount = mountCompleted(app);
   else if (r === 'changes' && store.me.admin) unmount = mountChanges(app);
+  else if (r === 'calendar') unmount = mountCalendar(app);
   else unmount = r.startsWith('p-') ? mountCanvas(app, { kind: 'project', id: r.slice(2) }) : mountProjects(app);
 }
 

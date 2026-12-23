@@ -78,7 +78,8 @@ export function mountProjects(root) {
   const screen = el('div', { class: 'screen projects' }, inner);
   inner.append(
       el('header', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Project Tree' }), el('p', { class: 'lede', text: 'Each project has its own canvas of requirements and tasks.' })),
-        el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() })),
+        el('div', { class: 'topbar-group' }, el('button', { class: 'btn', type: 'button', text: 'Calendar', 'aria-label': 'Open the calendar of project launch dates', onclick: () => nav.go('calendar') }),
+          el('button', { class: 'btn', type: 'button', text: 'Legend', 'aria-label': 'Show or hide the legend', onclick: () => toggleLegend() }))),
       el('section', { class: 'stack' }, el('h2', { class: 'section-title', text: 'Projects' }), admin ? form : null, searchRow, criticalTitle, criticalList, otherTitle, list, groupsBox, archiveToggle, archiveList),
       templateSection,
       el('section', {}, el('h2', { class: 'section-title', text: 'Tasks by assignee, across all projects' }),

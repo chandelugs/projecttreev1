@@ -127,7 +127,14 @@ export function mountCanvas(root, source) {
   const timeline = el('div', { class: 'timeline', hidden: true });
   function showTimeline(p) {
     const t = !byAssignee && p && !p.template ? projectTimeline(p) : null;
-    timeline.hidden = !t;
+    // No target date yet: admins get a quiet reminder with a way to set one; everyone else sees nothing.
+    const remind = !t && !byAssignee && p && !p.template && store.me.admin;
+    timeline.hidden = !t && !remind;
+    if (remind) {
+      timeline.className = 'timeline';
+      timeline.replaceChildren(el('span', { class: 'timeline-end', text: 'No target launch date yet.' }),
+        el('button', { class: 'timeline-set', type: 'button', text: 'Set dates', onclick: () => editProject() }));
+    }
     if (!t) return;
     const bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
       el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }),

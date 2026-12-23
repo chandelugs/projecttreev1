@@ -1,0 +1,69 @@
+// The calendar page: every project that has a target launch date, drawn on one horizontal
+// timeline. A project appears here once an admin has given it a target date; nothing else
+// places it. Kept deliberately bare: a bar from start to launch, the launch date, and today.
+import { store } from './store.js';
+import { projectTimeline, formatDate, todayISO, daysBetween, addDays } from './schema.js';
+import { el, loaderAfter, run } from './ui.js';
+import { nav } from './nav.js';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_WIDTH = 84;
+const firstOfMonth = iso => iso.slice(0, 8) + '01';
+const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
+
+export function mountCalendar(root) {
+  let alive = true;
+  const body = el('div', { class: 'cal-body' });
+  const screen = el('div', { class: 'screen report' },
+    el('div', { class: 'report-inner cal-inner' },
+      el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
+      el('h1', { text: 'Calendar' }),
+      el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first.' }),
+      body));
+  root.replaceChildren(screen);
+
+  function render(projects) {
+    const today = todayISO();
+    const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
+      .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
+    if (!rows.length) {
+      body.replaceChildren(el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set one in a project’s Edit dialog and it will appear here.' : '') }));
+      return;
+    }
+    // The span shown: whole months, from the earliest start (or today) to the latest launch.
+    let from = today, to = today;
+    for (const { t } of rows) { if ((t.start || t.target) < from) from = t.start || t.target; if (t.target > to) to = t.target; }
+    from = firstOfMonth(from); to = nextMonth(to);
+    const total = daysBetween(from, to), at = iso => (daysBetween(from, iso) / total * 100).toFixed(3) + '%';
+    const months = [];
+    for (let m = from; m < to; m = nextMonth(m)) months.push(m);
+    const head = el('div', { class: 'cal-months', 'aria-hidden': 'true' }, ...months.map(m => el('span', { class: 'cal-month', style: `left:${at(m)}`,
+      text: MONTHS[Number(m.slice(5, 7)) - 1] + (m.slice(5, 7) === '01' || m === from ? ' ' + m.slice(0, 4) : '') })));
+    const grid = el('div', { class: 'cal-grid', 'aria-hidden': 'true' }, ...months.map(m => el('span', { class: 'cal-line', style: `left:${at(m)}` })),
+      el('span', { class: 'cal-today', style: `left:${at(today)}` }, el('span', { class: 'cal-today-label', text: 'Today' })));
+    const track = el('div', { class: 'cal-track', style: `min-width:${months.length * MONTH_WIDTH}px` }, head, grid);
+    const names = el('div', { class: 'cal-names' }, el('div', { class: 'cal-name cal-name-head' }));
+    for (const { p, t } of rows) {
+      const state = (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
+      const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
+      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => nav.go('p-' + p.id) }));
+      // Without a start date there is no bar to draw, only the launch marker.
+      const bar = t.start && t.start < t.target ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` }) : null;
+      track.append(el('div', { class: 'cal-row' + state }, ...[bar,
+        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) }))].filter(Boolean)));
+    }
+    const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
+    body.replaceChildren(el('div', { class: 'cal-wrap' }, names, scroller),
+      el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Start to target launch', el('span', { class: 'cal-key-bar tentative' }), 'Tentative target',
+        el('span', { class: 'cal-key-bar late' }), 'Past its target'));
+    // Open with today in view when the timeline is wider than the page.
+    const x = daysBetween(from, today) / total * track.scrollWidth;
+    scroller.scrollLeft = Math.max(0, x - 120);
+  }
+
+  const cached = store.peekProjects();
+  if (cached) render(cached);
+  const clear = cached ? () => {} : loaderAfter(body, () => el('div', { class: 'skeleton' }));
+  run(store.listProjects()).then(list => { clear(); if (alive && list) render(list); });
+  return () => { alive = false; };
+}

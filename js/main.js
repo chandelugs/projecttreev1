@@ -6,6 +6,7 @@ import { mountProjects } from './projects.js';
 import { mountCanvas } from './canvas.js';
 import { mountCompleted } from './completed.js';
 import { mountChanges } from './changes.js';
+import { mountCalendar } from './calendar.js';
 import { closeLegend } from './legend.js';
 import { applyTheme, currentTheme } from './theme.js';
 
@@ -25,6 +26,7 @@ function route() {
   if (person) unmount = mountCanvas(app, { kind: 'assignee', name: person.id });
   else if (r === 'completed' && store.me.admin) unmount = mountCompleted(app);
   else if (r === 'changes' && store.me.admin) unmount = mountChanges(app);
+  else if (r === 'calendar') unmount = mountCalendar(app);
   else unmount = r.startsWith('p-') ? mountCanvas(app, { kind: 'project', id: r.slice(2) }) : mountProjects(app);
 }
 

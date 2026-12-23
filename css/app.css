@@ -109,6 +109,40 @@ button, input, select { font: inherit; color: inherit; }
 .timeline.tentative .timeline-bar { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
 @media (max-width: 640px) { .timeline { flex-wrap: wrap; gap: 4px 10px; } .timeline-bar { flex-basis: 100%; order: 5; } }
 
+.timeline-set { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+
+/* Calendar page: one row per project on a shared horizontal timeline */
+.report-inner.cal-inner { max-width: 1280px; width: 100%; }
+.cal-wrap { display: flex; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.cal-names { flex: 0 0 clamp(120px, 22%, 260px); border-right: 1px solid var(--line); }
+.cal-name { display: block; width: 100%; height: 36px; padding: 0 12px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 14px; color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cal-name:hover { background: var(--bg); }
+.cal-name-head { height: 44px; border-top: 0; cursor: default; }
+.cal-scroll { flex: 1 1 auto; overflow-x: auto; }
+.cal-track { position: relative; padding-right: 96px; box-sizing: border-box; }
+.cal-months { position: relative; height: 44px; }
+.cal-month { position: absolute; top: 24px; padding-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.cal-grid { position: absolute; inset: 0 96px 0 0; pointer-events: none; }
+.cal-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); opacity: .6; }
+.cal-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+.cal-today-label { position: absolute; top: 4px; left: 5px; font-size: 10px; font-weight: 600; color: var(--ink); background: var(--surface); padding: 0 3px; border-radius: 3px; }
+.cal-row { position: relative; height: 36px; border-top: 1px solid var(--line); margin-right: -96px; }
+.cal-row > * { margin-right: 0; }
+.cal-bar { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--accent); }
+.cal-end { position: absolute; top: 0; height: 100%; display: flex; align-items: center; gap: 6px; }
+.cal-dot { width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); box-sizing: border-box; }
+.cal-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--surface); padding: 0 2px; }
+.cal-row.tentative .cal-bar, .cal-key-bar.tentative { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 10px); }
+.cal-row.tentative .cal-dot { background: var(--surface); border-color: var(--accent); }
+.cal-row.late .cal-bar, .cal-key-bar.late { background: var(--danger); }
+.cal-row.late .cal-dot { background: var(--danger); }
+.cal-row.late.tentative .cal-bar { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 10px); }
+.cal-row.late.tentative .cal-dot { background: var(--surface); border-color: var(--danger); }
+.cal-row.late .cal-date { color: var(--danger); }
+.cal-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+.cal-key-bar { display: inline-block; width: 28px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 10px; }
+.cal-key-bar:first-child { margin-left: 0; }
+
 /* Canvas screen */
 .topbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 8px;
