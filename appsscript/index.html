@@ -125,6 +125,8 @@ button, input, select { font: inherit; color: inherit; }
 .timeline-phase.done { background: var(--accent); color: var(--on-accent); }
 .timeline-phase.estimated { border-style: dashed; background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--accent) 22%, transparent) 5px 8px), var(--surface); }
 .timeline-phase.late { border-color: var(--danger); color: var(--danger); }
+.timeline-post { display: flex; gap: 2px; flex: 0 0 auto; max-width: 30%; padding-left: 6px; border-left: 2px solid var(--ink); align-self: stretch; align-items: flex-start; }
+.timeline-phase.post { position: static; flex: 0 1 96px; min-width: 28px; }
 .card-phase-dates { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card[data-kind="phase"] .card-type { background: var(--ink); color: var(--surface); }
 .card[data-kind="phase"] .card-body { border-top: 3px solid var(--ink); }
@@ -163,7 +165,8 @@ button, input, select { font: inherit; color: inherit; }
 .cal-key-bar:first-child { margin-left: 0; }
 
 .cal-queue { margin-top: 28px; }
-.cal-queue-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 12px; }
+.cal-queue-list[hidden] { display: none; }
+.cal-queue-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 12px; }
 .cal-queue-item { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .cal-queue-name { flex: 1 1 auto; min-width: 0; border: 0; background: none; padding: 6px 0; font: inherit; font-size: 14px; color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .cal-queue-name:hover { text-decoration: underline; }
@@ -657,6 +660,8 @@ const __changelog = (() => {
 const SERVER_API = 10;
 
 const CHANGELOG = [
+  { version: 48, date: '2026-12-23', items: [['Added', 'A phase that starts on or after the launch date now shows in a short block to the right of the launch on the project strip. The block is not to scale.'], ['Changed', 'The queue on the Calendar page is closed until you open it.']],
+    use: 'Give a post-launch phase a start date on or after the project’s target launch date.' },
   { version: 47, date: '2026-12-23', items: [['Added', 'Phases: tick “This is a phase of the project” on a requirement and give it a phase number. Start and end dates are optional.'], ['Added', 'Phases fill the timeline strip at the top of a project. Finished phases are solid, phases with fixed dates are outlined, and phases without an end date are hatched as estimates.'], ['Changed', 'Templates now carry phases and their numbers, without dates.']],
     use: 'The strip shows phases once the project has a start date and a target launch date. Mark a phase Done when it is finished. Click a phase on the strip to find its card.' },
   { version: 46, date: '2026-12-23', items: [['Added', 'A queue on the Calendar page: projects with no target launch date yet. Admins can set a project’s dates from there.'], ['Added', 'A “← Calendar” button on a project opened from the Calendar page.']],
@@ -2118,26 +2123,32 @@ function mountCanvas(root, source) {
     }
     if (!t) return;
     const today = t.notStarted || t.late ? null : el('div', { class: 'timeline-today', style: `left:${(t.progress * 100).toFixed(2)}%`, title: 'Today' });
+    let post = null;
     let bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
       el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }), today);
     const plan = t.progress === null ? null : layoutPhases([...cards.values()], t.start, t.target);
     if (plan && plan.items.length) {
       const total = daysBetween(t.start, t.target), pct = iso => Math.min(100, Math.max(0, daysBetween(t.start, iso) / total * 100));
-      bar = el('div', { class: 'timeline-phases', style: `height:${plan.lanes * 20 - 2}px` }, ...plan.items.map(it => {
-        const left = pct(it.from), width = pct(it.to) - left, c = it.card;
-        if (it.from >= t.target || it.to <= t.start) return null;
-        const state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
+      const block = (it, style, cls = '') => {
+        const c = it.card, state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
         const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
-        return el('button', { class: 'timeline-phase ' + state, type: 'button', title: says, 'aria-label': says,
-          style: `left:${left.toFixed(2)}%;width:${Math.max(width, 0.6).toFixed(2)}%;top:${it.lane * 20}px`,
+        return el('button', { class: `timeline-phase ${state} ${cls}`.trim(), type: 'button', title: says, 'aria-label': says, style,
           onclick: () => { if (cards.has(c.id)) { commands.select([c.id]); flyTo(fitView(view.positions, [c.id])); } } },
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
-      }).filter(Boolean), today);
+      };
+      const before = plan.items.filter(it => it.from < t.target && it.to > t.start), after = plan.items.filter(it => it.from >= t.target);
+      const lanes = Math.max(1, ...before.map(it => it.lane + 1));
+      bar = el('div', { class: 'timeline-phases', style: `height:${lanes * 20 - 2}px` }, ...before.map(it => {
+        const left = pct(it.from), width = pct(it.to) - left;
+        return block(it, `left:${left.toFixed(2)}%;width:${Math.max(width, 0.6).toFixed(2)}%;top:${it.lane * 20}px`);
+      }), today);
+      if (after.length) post = el('div', { class: 'timeline-post', title: 'After the launch (not to scale)' }, ...after.map(it => block(it, '', 'post')));
     }
     timeline.className = 'timeline' + (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
     timeline.replaceChildren(...[
       t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
       bar || el('span', { class: 'spacer' }),
+      post,
       el('span', { class: 'timeline-end', text: 'Launch ' + formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }),
       el('strong', { class: 'timeline-left', text: t.text })].filter(Boolean));
   }
@@ -3050,7 +3061,7 @@ const firstOfMonth = iso => iso.slice(0, 8) + '01';
 const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
 function mountCalendar(root) {
-  let alive = true;
+  let alive = true, queueOpen = false;
   const body = el('div', { class: 'cal-body' });
   const screen = el('div', { class: 'screen report' },
     el('div', { class: 'report-inner cal-inner' },
@@ -3074,18 +3085,20 @@ function mountCalendar(root) {
     const waiting = projects.filter(p => !p.archived && !p.template && !projectTimeline(p)).sort((a, b) => a.name.localeCompare(b.name));
     if (!waiting.length) return null;
     const admin = store.me.admin;
-    return el('section', { class: 'cal-queue' },
-      el('h2', { class: 'section-title', text: `Queue: no target launch date yet (${waiting.length})` }),
-      el('ul', { class: 'cal-queue-list' }, ...waiting.map(p => el('li', { class: 'cal-queue-item' },
-        el('button', { class: 'cal-queue-name', type: 'button', text: p.name, 'aria-label': 'Open ' + p.name, onclick: () => open(p) }),
-        admin ? el('button', { class: 'btn btn-quiet cal-queue-set', type: 'button', text: 'Set dates', 'aria-label': 'Set dates for ' + p.name, onclick: () => setDates(p) }) : null))));
+    const list = el('ul', { class: 'cal-queue-list', id: 'cal-queue-list', hidden: !queueOpen }, ...waiting.map(p => el('li', { class: 'cal-queue-item' },
+      el('button', { class: 'cal-queue-name', type: 'button', text: p.name, 'aria-label': 'Open ' + p.name, onclick: () => open(p) }),
+      admin ? el('button', { class: 'btn btn-quiet cal-queue-set', type: 'button', text: 'Set dates', 'aria-label': 'Set dates for ' + p.name, onclick: () => setDates(p) }) : null)));
+    const label = () => `${queueOpen ? 'Hide' : 'Show'} queue: no target launch date yet (${waiting.length})`;
+    const toggle = el('button', { class: 'btn cal-queue-toggle', type: 'button', text: label(), 'aria-expanded': String(queueOpen), 'aria-controls': 'cal-queue-list',
+      onclick: () => { queueOpen = !queueOpen; list.hidden = !queueOpen; toggle.textContent = label(); toggle.setAttribute('aria-expanded', String(queueOpen)); } });
+    return el('section', { class: 'cal-queue' }, toggle, list);
   }
   function render(projects) {
     const today = todayISO();
     const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
       .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
     if (!rows.length) {
-      body.replaceChildren(...[el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set dates for a project in the queue below and it will appear here.' : '') }), queue(projects)].filter(Boolean));
+      body.replaceChildren(...[el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Open the queue below and set dates for a project; it will then appear here.' : '') }), queue(projects)].filter(Boolean));
       return;
     }
     let from = today, to = today;

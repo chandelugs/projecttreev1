@@ -142,6 +142,7 @@ export function mountCanvas(root, source) {
     }
     if (!t) return;
     const today = t.notStarted || t.late ? null : el('div', { class: 'timeline-today', style: `left:${(t.progress * 100).toFixed(2)}%`, title: 'Today' });
+    let post = null;
     let bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
       el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }), today);
     // With phases, the strip is drawn from them: one block per phase between the start date and
@@ -149,21 +150,28 @@ export function mountCanvas(root, source) {
     const plan = t.progress === null ? null : layoutPhases([...cards.values()], t.start, t.target);
     if (plan && plan.items.length) {
       const total = daysBetween(t.start, t.target), pct = iso => Math.min(100, Math.max(0, daysBetween(t.start, iso) / total * 100));
-      bar = el('div', { class: 'timeline-phases', style: `height:${plan.lanes * 20 - 2}px` }, ...plan.items.map(it => {
-        const left = pct(it.from), width = pct(it.to) - left, c = it.card;
-        if (it.from >= t.target || it.to <= t.start) return null;
-        const state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
+      // A phase that starts on or after the launch goes in a short block to the right of the
+      // launch. That block is not to scale: it only shows that the phase exists and how it stands.
+      const block = (it, style, cls = '') => {
+        const c = it.card, state = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
         const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
-        return el('button', { class: 'timeline-phase ' + state, type: 'button', title: says, 'aria-label': says,
-          style: `left:${left.toFixed(2)}%;width:${Math.max(width, 0.6).toFixed(2)}%;top:${it.lane * 20}px`,
+        return el('button', { class: `timeline-phase ${state} ${cls}`.trim(), type: 'button', title: says, 'aria-label': says, style,
           onclick: () => { if (cards.has(c.id)) { commands.select([c.id]); flyTo(fitView(view.positions, [c.id])); } } },
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
-      }).filter(Boolean), today);
+      };
+      const before = plan.items.filter(it => it.from < t.target && it.to > t.start), after = plan.items.filter(it => it.from >= t.target);
+      const lanes = Math.max(1, ...before.map(it => it.lane + 1));
+      bar = el('div', { class: 'timeline-phases', style: `height:${lanes * 20 - 2}px` }, ...before.map(it => {
+        const left = pct(it.from), width = pct(it.to) - left;
+        return block(it, `left:${left.toFixed(2)}%;width:${Math.max(width, 0.6).toFixed(2)}%;top:${it.lane * 20}px`);
+      }), today);
+      if (after.length) post = el('div', { class: 'timeline-post', title: 'After the launch (not to scale)' }, ...after.map(it => block(it, '', 'post')));
     }
     timeline.className = 'timeline' + (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
     timeline.replaceChildren(...[
       t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
       bar || el('span', { class: 'spacer' }),
+      post,
       el('span', { class: 'timeline-end', text: 'Launch ' + formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }),
       el('strong', { class: 'timeline-left', text: t.text })].filter(Boolean));
   }

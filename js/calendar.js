@@ -12,7 +12,7 @@ const firstOfMonth = iso => iso.slice(0, 8) + '01';
 const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
 export function mountCalendar(root) {
-  let alive = true;
+  let alive = true, queueOpen = false;
   const body = el('div', { class: 'cal-body' });
   const screen = el('div', { class: 'screen report' },
     el('div', { class: 'report-inner cal-inner' },
@@ -38,18 +38,22 @@ export function mountCalendar(root) {
     const waiting = projects.filter(p => !p.archived && !p.template && !projectTimeline(p)).sort((a, b) => a.name.localeCompare(b.name));
     if (!waiting.length) return null;
     const admin = store.me.admin;
-    return el('section', { class: 'cal-queue' },
-      el('h2', { class: 'section-title', text: `Queue: no target launch date yet (${waiting.length})` }),
-      el('ul', { class: 'cal-queue-list' }, ...waiting.map(p => el('li', { class: 'cal-queue-item' },
-        el('button', { class: 'cal-queue-name', type: 'button', text: p.name, 'aria-label': 'Open ' + p.name, onclick: () => open(p) }),
-        admin ? el('button', { class: 'btn btn-quiet cal-queue-set', type: 'button', text: 'Set dates', 'aria-label': 'Set dates for ' + p.name, onclick: () => setDates(p) }) : null))));
+    // Closed until asked for, so the timeline is all that shows on arrival. It stays as the
+    // person left it while they work through the queue.
+    const list = el('ul', { class: 'cal-queue-list', id: 'cal-queue-list', hidden: !queueOpen }, ...waiting.map(p => el('li', { class: 'cal-queue-item' },
+      el('button', { class: 'cal-queue-name', type: 'button', text: p.name, 'aria-label': 'Open ' + p.name, onclick: () => open(p) }),
+      admin ? el('button', { class: 'btn btn-quiet cal-queue-set', type: 'button', text: 'Set dates', 'aria-label': 'Set dates for ' + p.name, onclick: () => setDates(p) }) : null)));
+    const label = () => `${queueOpen ? 'Hide' : 'Show'} queue: no target launch date yet (${waiting.length})`;
+    const toggle = el('button', { class: 'btn cal-queue-toggle', type: 'button', text: label(), 'aria-expanded': String(queueOpen), 'aria-controls': 'cal-queue-list',
+      onclick: () => { queueOpen = !queueOpen; list.hidden = !queueOpen; toggle.textContent = label(); toggle.setAttribute('aria-expanded', String(queueOpen)); } });
+    return el('section', { class: 'cal-queue' }, toggle, list);
   }
   function render(projects) {
     const today = todayISO();
     const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
       .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
     if (!rows.length) {
-      body.replaceChildren(...[el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set dates for a project in the queue below and it will appear here.' : '') }), queue(projects)].filter(Boolean));
+      body.replaceChildren(...[el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Open the queue below and set dates for a project; it will then appear here.' : '') }), queue(projects)].filter(Boolean));
       return;
     }
     // The span shown: whole months, from the earliest start (or today) to the latest launch.
