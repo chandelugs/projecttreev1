@@ -4,9 +4,11 @@
 // "api" is set when the entry also needs the server (Code.gs) at that level to be deployed.
 
 // The server level the newest features need. Keep in step with boot() in appsscript/Code.gs.
-export const SERVER_API = 10;
+export const SERVER_API = 11;
 
 export const CHANGELOG = [
+  { version: 50, date: '2026-12-23', api: 11, items: [['Added', 'Two switches on the Calendar page: “Phases” draws each project’s phases in place of its bar, and “Countdowns” adds the time left beside each launch date. Both are off until switched on.']],
+    use: 'Use the switches above the timeline. They stay as you set them until you close or reload Project Tree.' },
   { version: 49, date: '2026-12-23', items: [['Changed', 'A tentative launch date is now marked at the launch end only, with a hollow dot ringed in yellow, on the Calendar page and on the project strip. Bars are no longer dashed.'], ['Added', 'Calendar bars show progress: solid up to the latest finished phase, pale for what is still to come. A project with no phases is solid up to today.']],
     use: 'Mark a phase Done to move a project’s solid stretch forward on the Calendar page.' },
   { version: 48, date: '2026-12-23', items: [['Added', 'A phase that starts on or after the launch date now shows in a short block to the right of the launch on the project strip. The block is not to scale.'], ['Changed', 'The queue on the Calendar page is closed until you open it.']],

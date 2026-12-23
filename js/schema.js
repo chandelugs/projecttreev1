@@ -134,9 +134,9 @@ export function deadlineBucket(card, today = todayISO()) {
 export function summarise(cards) {
   const today = todayISO();
   // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
-  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '' };
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
   for (const c of cards) {
-    if (isPhase(c)) { s.phases++; if (c.status === 'done' && (c.completedAt || today) > s.phasesDoneTo) s.phasesDoneTo = c.completedAt || today; }
+    if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && (c.completedAt || today) > s.phasesDoneTo) s.phasesDoneTo = c.completedAt || today; }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;

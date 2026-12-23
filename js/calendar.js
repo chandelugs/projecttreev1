@@ -2,24 +2,36 @@
 // timeline. A project appears here once an admin has given it a target date; nothing else
 // places it. Kept deliberately bare: a bar from start to launch, the launch date, and today.
 import { store } from './store.js';
-import { projectTimeline, finishedUpTo, formatDate, todayISO, daysBetween, addDays } from './schema.js';
+import { projectTimeline, finishedUpTo, layoutPhases, formatDate, todayISO, daysBetween, addDays } from './schema.js';
 import { el, loaderAfter, run, toast, projectEditor } from './ui.js';
 import { nav } from './nav.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_WIDTH = 84;
+// What the page shows beyond bars and launch dates. Off on arrival; kept while Project Tree stays open.
+const show = { phases: false, countdowns: false };
 const firstOfMonth = iso => iso.slice(0, 8) + '01';
 const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
 export function mountCalendar(root) {
   let alive = true, queueOpen = false;
   const body = el('div', { class: 'cal-body' });
+  let latest = null;
+  const switchFor = (key, label, hint) => {
+    const b = el('button', { class: 'btn cal-switch', type: 'button', text: label, title: hint, 'aria-pressed': String(show[key]),
+      onclick: () => { show[key] = !show[key]; b.setAttribute('aria-pressed', String(show[key])); if (latest) render(latest); } });
+    return b;
+  };
+  // The Phases switch needs phase details from the server (api 11).
+  const switches = el('div', { class: 'cal-switches', role: 'group', 'aria-label': 'What the timeline shows' },
+    store.api >= 11 ? switchFor('phases', 'Phases', 'Show each project’s phases in place of its bar') : null,
+    switchFor('countdowns', 'Countdowns', 'Show the time left beside each launch date'));
   const screen = el('div', { class: 'screen report' },
     el('div', { class: 'report-inner cal-inner' },
       el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
       el('h1', { text: 'Calendar' }),
       el('p', { class: 'lede', text: 'Projects with a target launch date, earliest launch first. A bar is solid up to its latest finished phase, or up to today if the project has no phases.' }),
-      body));
+      switches, body));
   root.replaceChildren(screen);
 
   const open = p => { nav.viaCalendar = p.id; nav.go('p-' + p.id); };
@@ -49,6 +61,7 @@ export function mountCalendar(root) {
     return el('section', { class: 'cal-queue' }, toggle, list);
   }
   function render(projects) {
+    latest = projects;
     const today = todayISO();
     const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
       .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
@@ -67,20 +80,34 @@ export function mountCalendar(root) {
       text: MONTHS[Number(m.slice(5, 7)) - 1] + (m.slice(5, 7) === '01' || m === from ? ' ' + m.slice(0, 4) : '') })));
     const grid = el('div', { class: 'cal-grid', 'aria-hidden': 'true' }, ...months.map(m => el('span', { class: 'cal-line', style: `left:${at(m)}` })),
       el('span', { class: 'cal-today', style: `left:${at(today)}` }, el('span', { class: 'cal-today-label', text: 'Today' })));
-    const track = el('div', { class: 'cal-track', style: `min-width:${months.length * MONTH_WIDTH}px` }, head, grid);
+    const track = el('div', { class: 'cal-track' + (show.countdowns ? ' wide-dates' : ''), style: `min-width:${months.length * MONTH_WIDTH}px` }, head, grid);
     const names = el('div', { class: 'cal-names' }, el('div', { class: 'cal-name cal-name-head' }));
     for (const { p, t } of rows) {
       const state = (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
       const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
-      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
+      // With Phases on, a project that has phases shows them in place of its bar, on as many
+      // lanes as their dates need. Phases after the launch are left to the project's own strip.
+      const span0 = t.start && t.start < t.target;
+      const plan = show.phases && span0 && p.summary && p.summary.phaseList && p.summary.phaseList.length ? layoutPhases(p.summary.phaseList, t.start, t.target, today) : null;
+      const blocks = plan ? plan.items.filter(it => it.from < t.target && it.to > t.start) : [];
+      const lanes = blocks.length ? Math.max(...blocks.map(it => it.lane + 1)) : 1;
+      const height = blocks.length ? lanes * 20 + 16 : 36;
+      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, style: `height:${height}px`, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
       // Without a start date there is no bar to draw, only the launch marker.
       // The finished stretch of the bar is solid and the rest is pale.
       const upTo = finishedUpTo(p.summary, today), span = t.start && t.start < t.target ? daysBetween(t.start, t.target) : 0;
       const share = span && upTo > t.start ? Math.min(1, daysBetween(t.start, upTo) / span) : 0;
       const bar = span ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` },
         el('span', { class: 'cal-bar-done', style: `width:${(share * 100).toFixed(2)}%` })) : null;
-      track.append(el('div', { class: 'cal-row' + state }, ...[bar,
-        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }))].filter(Boolean)));
+      const clamp = iso => (iso < t.start ? t.start : iso > t.target ? t.target : iso);
+      const phases = blocks.map(it => {
+        const c = it.card, kind = it.done ? 'done' : it.late ? 'late' : it.estimated ? 'estimated' : 'fixed';
+        const says = `Phase ${c.phaseNo}: ${c.title}. ${it.done ? 'Finished ' + formatDate(it.to) : formatDate(it.from) + ' to ' + formatDate(it.to) + (it.estimated ? ' (estimated)' : '') + (it.late ? ', past its end date' : '')}`;
+        return el('span', { class: 'timeline-phase cal-phase ' + kind, title: says, style: `left:${at(clamp(it.from))};width:max(4px, calc(${at(clamp(it.to))} - ${at(clamp(it.from))}));top:${8 + it.lane * 20}px` },
+          el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
+      });
+      track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases,
+        el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) + (t.tentative ? ' (tentative)' : '') + (show.countdowns ? ' · ' + t.text : '') }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),

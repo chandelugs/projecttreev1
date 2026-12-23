@@ -253,10 +253,13 @@ function toCard_(r) {
 }
 function summarise_(cards, today) {
   // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
-  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '', phases: 0, phasesDoneTo: '' };
+  // phaseList: what the Calendar page needs to draw each phase, and nothing more.
+  const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
   cards.forEach(function (c) {
     if (c.type === 'requirement' && c.kind !== 'documentation' && bool_(c.phase)) {
       s.phases++;
+      s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status,
+        phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' });
       const at = String(c.completedAt || today);
       if (c.status === 'done' && at > s.phasesDoneTo) s.phasesDoneTo = at;
     }
@@ -291,7 +294,7 @@ function boot() {
     if (c.type !== 'task' || !c.assignee || !bool_(c.unseen)) return;
     if (c.projectId ? active[c.projectId] : seesUnfiled_(me, c)) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 10 };
+  return { me: me, projects: projects, unseen: unseen, api: 11 };
 }
 
 // templateId: start the new project with a copy of that template's cards.
