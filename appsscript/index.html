@@ -103,6 +103,19 @@ button, input, select { font: inherit; color: inherit; }
 .skeleton { height: 66px; border-radius: 10px; background: var(--line); animation: pulse 1.1s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: .35; } to { opacity: .8; } }
 
+/* Project timeline: start date to target launch date, filled up to today */
+.timeline { display: flex; align-items: center; gap: 12px; padding: 6px var(--gutter-r) 6px var(--gutter-l); background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); z-index: 2; }
+.timeline[hidden] { display: none; }
+.timeline-bar { position: relative; flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--line); }
+.timeline-fill { height: 100%; border-radius: 3px; background: var(--accent); }
+.timeline-today { position: absolute; top: -4px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.timeline-end { white-space: nowrap; }
+.timeline-left { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.timeline.late .timeline-left { color: var(--danger); }
+.timeline.late .timeline-fill { background: var(--danger); }
+.timeline.tentative .timeline-bar { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
+@media (max-width: 640px) { .timeline { flex-wrap: wrap; gap: 4px 10px; } .timeline-bar { flex-basis: 100%; order: 5; } }
+
 /* Canvas screen */
 .topbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 8px;
@@ -434,6 +447,9 @@ const PROJECT_FIELDS = [
   { id: 'owner', label: 'Owner', kind: 'select', options: 'assignees', optional: 'No owner' },
   { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text', wide: true },
   { id: 'description', label: 'Description', kind: 'textarea', wide: true },
+  { id: 'start', label: 'Start date', kind: 'date' },
+  { id: 'target', label: 'Target launch date', kind: 'date' },
+  { id: 'tentative', label: 'The target date is tentative', kind: 'check', wide: true },
   { id: 'private', label: 'Visible to', kind: 'select', options: [{ id: 'yes', label: 'Only me' }], optional: 'Everyone on the team', boolean: true, needsApi: 7, wide: true },
 ];
 const PROJECT_GROUPINGS = ['category', 'owner'];
@@ -460,6 +476,18 @@ function weekOf(iso) {
   const thursday = fromISO(addDays(monday, 3)), jan4 = new Date(thursday.getFullYear(), 0, 4);
   const firstMonday = fromISO(addDays(toISO(jan4), -((jan4.getDay() + 6) % 7)));
   return { monday, year: thursday.getFullYear(), week: 1 + Math.round((fromISO(monday) - firstMonday) / 604800000) };
+}
+const daysBetween = (from, to) => Math.round((fromISO(to) - fromISO(from)) / 86400000);
+const spanText = days => (days > 14 ? `${Math.round(days / 7)} weeks` : `${days} day${days === 1 ? '' : 's'}`);
+function projectTimeline(project, today = todayISO()) {
+  const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
+  const start = iso(project.start), target = iso(project.target);
+  if (!target) return null;
+  const left = daysBetween(today, target);
+  const text = left > 0 ? spanText(left) + ' left' : left === 0 ? 'Launch is today' : spanText(-left) + ' past the target';
+  const total = start && start < target ? daysBetween(start, target) : 0;
+  const progress = total ? Math.min(1, Math.max(0, daysBetween(start, today) / total)) : null;
+  return { start, target, tentative: flag(project.tentative), left, late: left < 0, text, progress, notStarted: !!start && today < start };
 }
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;
@@ -529,13 +557,15 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __changelog = (() => {
 
 const SERVER_API = 10;
 
 const CHANGELOG = [
+  { version: 44, date: '2026-12-23', items: [['Added', 'Project dates: a start date and a target launch date, with a tick to mark the target as tentative. Only admins can set them.'], ['Added', 'A thin timeline strip at the top of each project that has a target date, showing today’s position and the time left.']],
+    use: 'Set the dates in a project’s Edit dialog. Time left is counted in calendar days, and shown in weeks when more than two weeks away.' },
   { version: 43, date: '2026-12-22', api: 10, items: [['Added', 'Templates: projects kept as patterns, whose cards can be copied into a new project or added to an existing one.'], ['Added', '“Save as template” in a project’s Edit dialog.'], ['Removed', 'Priority on cards, and “Group by priority”. Nobody was using it; saved values are kept in the Sheet.']],
     use: 'Choose “Start from” when creating a project, or “Add from template” inside one. Copied cards arrive as To do, unassigned and undated, in the arrangement set on the template.' },
   { version: 42, date: '2026-12-15', items: [['Fixed', 'The Due date calendar’s Sunday column spilled outside its box.']],
@@ -663,7 +693,7 @@ const nav = {
 return { nav };
 })();
 const __ui = (() => {
-const { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation, todayISO, addDays } = __schema;
+const { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation, todayISO, addDays, flag } = __schema;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function el(tag, props = {}, ...children) {
@@ -789,6 +819,18 @@ function projectEditor(project, api = 0, opts = {}) {
         if (f.optional) input.append(el('option', { value: '', text: f.optional }));
         for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
         if (!f.boolean && project[f.id] && !f.options.some(o => o.id === project[f.id])) input.append(el('option', { value: project[f.id], text: project[f.id] }));
+      } else if (f.kind === 'date') {
+        input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
+        input.value = formatDate(/^\d{4}-\d\d-\d\d$/.test(project[f.id] || '') ? project[f.id] : '');
+        inputs[f.id] = input;
+        grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), ...datePicker(input)));
+        continue;
+      } else if (f.kind === 'check') {
+        input = el('input', { id, type: 'checkbox' });
+        input.checked = flag(project[f.id]);
+        inputs[f.id] = input;
+        grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { class: 'check-inline', for: id }, input, f.label)));
+        continue;
       } else input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
       input.value = f.boolean ? (project[f.id] === true ? 'yes' : '') : project[f.id] || '';
       inputs[f.id] = input;
@@ -806,9 +848,20 @@ function projectEditor(project, api = 0, opts = {}) {
     modal.addEventListener('submit', e => {
       e.preventDefault();
       const next = {};
-      for (const f of fields) next[f.id] = f.boolean ? inputs[f.id].value === 'yes' : inputs[f.id].value.trim();
+      const fail = (text, input) => { error.textContent = text; error.hidden = false; input.focus(); };
+      for (const f of fields) {
+        if (f.kind === 'check') { next[f.id] = inputs[f.id].checked; continue; }
+        if (f.kind === 'date') {
+          next[f.id] = parseDate(inputs[f.id].value);
+          if (next[f.id] === null) return fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2027.`, inputs[f.id]);
+          continue;
+        }
+        next[f.id] = f.boolean ? inputs[f.id].value === 'yes' : inputs[f.id].value.trim();
+      }
       const missing = fields.find(f => f.required && !next[f.id]);
-      if (missing) { error.textContent = missing.label + ' cannot be empty.'; error.hidden = false; inputs[missing.id].focus(); return; }
+      if (missing) return fail(missing.label + ' cannot be empty.', inputs[missing.id]);
+      if (next.start && next.target && next.target <= next.start) return fail('The target launch date must be after the start date.', inputs.target);
+      if ('tentative' in next && !next.target) next.tentative = false;
       done({ action: 'save', project: next });
     });
     archive.addEventListener('click', () => done({ action: 'archive' }));
@@ -1821,7 +1874,7 @@ return { openHistory };
 })();
 const __canvas = (() => {
 const { store } = __store;
-const { FIELDS, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } = __schema;
+const { FIELDS, projectTimeline, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } = __schema;
 const { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, chooseDialog, reducedMotion, loaderAfter, run } = __ui;
 const { todoText } = __report;
 const { drawCard } = __card;
@@ -1924,7 +1977,27 @@ function mountCanvas(root, source) {
   }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
+  const timeline = el('div', { class: 'timeline', hidden: true });
+  function showTimeline(p) {
+    const t = !byAssignee && p && !p.template ? projectTimeline(p) : null;
+    timeline.hidden = !t;
+    if (!t) return;
+    const bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
+      el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }),
+      t.notStarted || t.late ? null : el('div', { class: 'timeline-today', style: `left:${(t.progress * 100).toFixed(2)}%`, title: 'Today' }));
+    timeline.className = 'timeline' + (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
+    timeline.replaceChildren(...[
+      t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
+      bar || el('span', { class: 'spacer' }),
+      el('span', { class: 'timeline-end', text: 'Launch ' + formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }),
+      el('strong', { class: 'timeline-left', text: t.text })].filter(Boolean));
+  }
+  async function loadTimeline() {
+    const all = store.peekProjects() || await store.listProjects().catch(() => null);
+    if (alive && all) showTimeline(all.find(x => x.id === source.id));
+  }
   const screen = el('div', { class: 'screen' },
+    timeline,
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
@@ -1989,7 +2062,7 @@ function mountCanvas(root, source) {
       if (await run(store.updateProject(p.id, { archived: true }))) { toast('Project archived'); nav.go('projects'); }
       return;
     }
-    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; if ('private' in result.project) privateChip.hidden = !result.project.private; toast('Project saved'); }
+    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; if ('private' in result.project) privateChip.hidden = !result.project.private; showTimeline({ ...p, ...result.project }); toast('Project saved'); }
   }
 
   /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
@@ -2590,6 +2663,7 @@ function mountCanvas(root, source) {
     privateChip.hidden = !data.project.private;
     templateChip.hidden = !data.project.template;
     defaultLayout = data.project.layout || {};
+    if (!byAssignee) loadTimeline();
     view = data.view;
     view.widths = view.widths || {};
     projects = data.projects || [];

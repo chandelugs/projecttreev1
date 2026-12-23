@@ -28,6 +28,11 @@ export const PROJECT_FIELDS = [
   // Matches the "Project ID" of the same project in Notion, so the two records can be paired up later.
   { id: 'notionId', label: 'Project ID (as in Notion)', kind: 'text', wide: true },
   { id: 'description', label: 'Description', kind: 'textarea', wide: true },
+  // Project dates. The target is the launch. Both are optional and stored as YYYY-MM-DD text.
+  // "tentative" marks a target that is a placeholder rather than a commitment.
+  { id: 'start', label: 'Start date', kind: 'date' },
+  { id: 'target', label: 'Target launch date', kind: 'date' },
+  { id: 'tentative', label: 'The target date is tentative', kind: 'check', wide: true },
   // A private project is visible only to the admin who made it private. Stored as true/false.
   // It needs the server at api 7, which is what enforces it; without that the option is not offered.
   { id: 'private', label: 'Visible to', kind: 'select', options: [{ id: 'yes', label: 'Only me' }], optional: 'Everyone on the team', boolean: true, needsApi: 7, wide: true },
@@ -65,6 +70,23 @@ export function weekOf(iso) {
   const thursday = fromISO(addDays(monday, 3)), jan4 = new Date(thursday.getFullYear(), 0, 4);
   const firstMonday = fromISO(addDays(toISO(jan4), -((jan4.getDay() + 6) % 7)));
   return { monday, year: thursday.getFullYear(), week: 1 + Math.round((fromISO(monday) - firstMonday) / 604800000) };
+}
+// Whole days from one date to another (negative when "to" is earlier).
+export const daysBetween = (from, to) => Math.round((fromISO(to) - fromISO(from)) / 86400000);
+// A span of calendar days in words: days up to two weeks, whole weeks beyond that.
+export const spanText = days => (days > 14 ? `${Math.round(days / 7)} weeks` : `${days} day${days === 1 ? '' : 's'}`);
+// Where a project stands against its dates. Returns null when it has no target date.
+//   text: the countdown in words; late: the target has passed;
+//   progress: how far today is between start and target, 0 to 1 (null without a usable start date).
+export function projectTimeline(project, today = todayISO()) {
+  const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
+  const start = iso(project.start), target = iso(project.target);
+  if (!target) return null;
+  const left = daysBetween(today, target);
+  const text = left > 0 ? spanText(left) + ' left' : left === 0 ? 'Launch is today' : spanText(-left) + ' past the target';
+  const total = start && start < target ? daysBetween(start, target) : 0;
+  const progress = total ? Math.min(1, Math.max(0, daysBetween(start, today) / total)) : null;
+  return { start, target, tentative: flag(project.tentative), left, late: left < 0, text, progress, notStarted: !!start && today < start };
 }
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const isOverdue = (card, today = todayISO()) => !!card.due && card.status !== 'done' && card.due < today;

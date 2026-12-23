@@ -1,4 +1,4 @@
-import { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation, todayISO, addDays } from './schema.js';
+import { FIELDS, PROJECT_FIELDS, formatDate, parseDate, parseLinks, formatLinks, isDocumentation, todayISO, addDays, flag } from './schema.js';
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -136,6 +136,18 @@ export function projectEditor(project, api = 0, opts = {}) {
         if (f.optional) input.append(el('option', { value: '', text: f.optional }));
         for (const o of f.options) input.append(el('option', { value: o.id, text: o.label }));
         if (!f.boolean && project[f.id] && !f.options.some(o => o.id === project[f.id])) input.append(el('option', { value: project[f.id], text: project[f.id] }));
+      } else if (f.kind === 'date') {
+        input = el('input', { id, type: 'text', inputmode: 'numeric', placeholder: 'DD/MM/YYYY', autocomplete: 'off', maxlength: '10' });
+        input.value = formatDate(/^\d{4}-\d\d-\d\d$/.test(project[f.id] || '') ? project[f.id] : '');
+        inputs[f.id] = input;
+        grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { for: id, text: f.label }), ...datePicker(input)));
+        continue;
+      } else if (f.kind === 'check') {
+        input = el('input', { id, type: 'checkbox' });
+        input.checked = flag(project[f.id]);
+        inputs[f.id] = input;
+        grid.append(el('div', { class: 'field' + (f.wide ? ' wide' : '') }, el('label', { class: 'check-inline', for: id }, input, f.label)));
+        continue;
       } else input = f.kind === 'textarea' ? el('textarea', { id, rows: '4' }) : el('input', { id, type: 'text', autocomplete: 'off' });
       input.value = f.boolean ? (project[f.id] === true ? 'yes' : '') : project[f.id] || '';
       inputs[f.id] = input;
@@ -153,9 +165,21 @@ export function projectEditor(project, api = 0, opts = {}) {
     modal.addEventListener('submit', e => {
       e.preventDefault();
       const next = {};
-      for (const f of fields) next[f.id] = f.boolean ? inputs[f.id].value === 'yes' : inputs[f.id].value.trim();
+      const fail = (text, input) => { error.textContent = text; error.hidden = false; input.focus(); };
+      for (const f of fields) {
+        if (f.kind === 'check') { next[f.id] = inputs[f.id].checked; continue; }
+        if (f.kind === 'date') {
+          next[f.id] = parseDate(inputs[f.id].value);
+          if (next[f.id] === null) return fail(`Enter the ${f.label.toLowerCase()} as DD/MM/YYYY, for example 25/12/2027.`, inputs[f.id]);
+          continue;
+        }
+        next[f.id] = f.boolean ? inputs[f.id].value === 'yes' : inputs[f.id].value.trim();
+      }
       const missing = fields.find(f => f.required && !next[f.id]);
-      if (missing) { error.textContent = missing.label + ' cannot be empty.'; error.hidden = false; inputs[missing.id].focus(); return; }
+      if (missing) return fail(missing.label + ' cannot be empty.', inputs[missing.id]);
+      if (next.start && next.target && next.target <= next.start) return fail('The target launch date must be after the start date.', inputs.target);
+      // A tentative tick means nothing without a target date.
+      if ('tentative' in next && !next.target) next.tentative = false;
       done({ action: 'save', project: next });
     });
     archive.addEventListener('click', () => done({ action: 'archive' }));

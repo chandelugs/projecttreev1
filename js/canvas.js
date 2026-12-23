@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { FIELDS, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
+import { FIELDS, projectTimeline, CARD_TYPES, STATUSES, DEADLINE_BUCKETS, deadlineBucket, labelOf, formatDate, isOverdue, isDocumentation, parseLinks, flag, todayISO, slug } from './schema.js';
 import { el, toast, cardEditor, projectEditor, textDialog, confirmDialog, chooseDialog, reducedMotion, loaderAfter, run } from './ui.js';
 import { todoText } from './report.js';
 import { drawCard } from './card.js';
@@ -122,7 +122,29 @@ export function mountCanvas(root, source) {
   }
   const selectBtn = btn('Select area', () => setSelectMode(!selectMode));
   selectBtn.setAttribute('aria-pressed', 'false');
+  // The project's timeline: a thin strip above the bar, from the start date to the target launch
+  // date, filled up to today. Shown only when the project has a target date.
+  const timeline = el('div', { class: 'timeline', hidden: true });
+  function showTimeline(p) {
+    const t = !byAssignee && p && !p.template ? projectTimeline(p) : null;
+    timeline.hidden = !t;
+    if (!t) return;
+    const bar = t.progress === null ? null : el('div', { class: 'timeline-bar', 'aria-hidden': 'true' },
+      el('div', { class: 'timeline-fill', style: `width:${(t.progress * 100).toFixed(2)}%` }),
+      t.notStarted || t.late ? null : el('div', { class: 'timeline-today', style: `left:${(t.progress * 100).toFixed(2)}%`, title: 'Today' }));
+    timeline.className = 'timeline' + (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
+    timeline.replaceChildren(...[
+      t.start ? el('span', { class: 'timeline-end', text: (t.notStarted ? 'Starts ' : 'Started ') + formatDate(t.start) }) : null,
+      bar || el('span', { class: 'spacer' }),
+      el('span', { class: 'timeline-end', text: 'Launch ' + formatDate(t.target) + (t.tentative ? ' (tentative)' : '') }),
+      el('strong', { class: 'timeline-left', text: t.text })].filter(Boolean));
+  }
+  async function loadTimeline() {
+    const all = store.peekProjects() || await store.listProjects().catch(() => null);
+    if (alive && all) showTimeline(all.find(x => x.id === source.id));
+  }
   const screen = el('div', { class: 'screen' },
+    timeline,
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
       cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
@@ -190,7 +212,7 @@ export function mountCanvas(root, source) {
       if (await run(store.updateProject(p.id, { archived: true }))) { toast('Project archived'); nav.go('projects'); }
       return;
     }
-    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; if ('private' in result.project) privateChip.hidden = !result.project.private; toast('Project saved'); }
+    if (await run(store.updateProject(p.id, result.project)) && alive) { title.textContent = result.project.name; if ('private' in result.project) privateChip.hidden = !result.project.private; showTimeline({ ...p, ...result.project }); toast('Project saved'); }
   }
 
   /* ---------- camera and animation (one requestAnimationFrame loop) ---------- */
@@ -849,6 +871,7 @@ export function mountCanvas(root, source) {
     privateChip.hidden = !data.project.private;
     templateChip.hidden = !data.project.template;
     defaultLayout = data.project.layout || {};
+    if (!byAssignee) loadTimeline();
     view = data.view;
     view.widths = view.widths || {};
     projects = data.projects || [];
