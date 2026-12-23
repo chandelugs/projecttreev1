@@ -131,6 +131,7 @@ button, input, select { font: inherit; color: inherit; }
 .cal-key-warn { margin-left: 10px; margin-right: 0; }
 .card-skipped { font-size: 12px; font-weight: 600; color: var(--new); }
 .card-skipped::before { content: '!'; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-right: 5px; border-radius: 50%; background: var(--tentative); color: #18212f; font-size: 10px; font-weight: 800; }
+.field-hint { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .card-phase-dates { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card[data-kind="phase"] .card-type { background: var(--ink); color: var(--surface); }
 .card[data-kind="phase"] .card-body { border-top: 3px solid var(--ink); }

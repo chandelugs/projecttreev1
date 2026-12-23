@@ -138,6 +138,7 @@ button, input, select { font: inherit; color: inherit; }
 .cal-key-warn { margin-left: 10px; margin-right: 0; }
 .card-skipped { font-size: 12px; font-weight: 600; color: var(--new); }
 .card-skipped::before { content: '!'; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-right: 5px; border-radius: 50%; background: var(--tentative); color: #18212f; font-size: 10px; font-weight: 800; }
+.field-hint { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .card-phase-dates { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card[data-kind="phase"] .card-type { background: var(--ink); color: var(--surface); }
 .card[data-kind="phase"] .card-body { border-top: 3px solid var(--ink); }
@@ -546,6 +547,8 @@ const FIELDS = [
   { id: 'phaseNo', label: 'Phase number', kind: 'text', onlyFor: 'requirement', notFor: 'documentation', when: 'phase', wide: true },
   { id: 'phaseStart', label: 'Phase start date', kind: 'date', onlyFor: 'requirement', notFor: 'documentation', when: 'phase' },
   { id: 'phaseEnd', label: 'Phase end date', kind: 'date', onlyFor: 'requirement', notFor: 'documentation', when: 'phase' },
+  { id: 'phaseHint', kind: 'hint', onlyFor: 'requirement', notFor: 'documentation', when: 'phase', wide: true,
+    text: 'Keep in mind: once a phase is Done, its end date is shown as the day it finished. If it finished earlier or later than planned, change the end date to the real day. With no end date, the day it was marked Done is used.' },
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
 ];
@@ -607,7 +610,7 @@ function summarise(cards) {
   const today = todayISO();
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
   for (const c of cards) {
-    if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && (c.completedAt || today) > s.phasesDoneTo) s.phasesDoneTo = c.completedAt || today; }
+    if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && phaseFinished(c, today) > s.phasesDoneTo) s.phasesDoneTo = phaseFinished(c, today); }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
@@ -625,6 +628,7 @@ function parseDate(text) {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
+const phaseFinished = (c, today = todayISO()) => (/^\d{4}-\d\d-\d\d$/.test(String(c.phaseEnd || '')) && c.phaseEnd <= today ? c.phaseEnd : c.completedAt || today);
 const phaseOrder = cards => cards.filter(c => isPhase(c)).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
 function skippedPhases(cards) {
   const list = phaseOrder(cards), out = new Map();
@@ -641,7 +645,7 @@ function finishedUpTo(summary, today = todayISO()) {
   let upTo = '';
   for (const c of phaseOrder(summary.phaseList)) {
     if (c.status !== 'done') break;
-    if ((c.completedAt || today) > upTo) upTo = c.completedAt || today;
+    if (phaseFinished(c, today) > upTo) upTo = phaseFinished(c, today);
   }
   return upTo;
 }
@@ -650,7 +654,7 @@ function layoutPhases(cards, start, target, today = todayISO()) {
   const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
   const list = cards.filter(isPhase).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
   const later = (a, b) => (a > b ? a : b);
-  const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : iso(c.completedAt) || (iso(c.phaseEnd) && iso(c.phaseEnd) <= today ? iso(c.phaseEnd) : today));
+  const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : phaseFinished(c, today));
   const items = [];
   let cursor = start, doneTo = start;
   for (let i = 0; i < list.length; i++) {
@@ -708,13 +712,15 @@ function formatDate(iso) {
   return `${pad(d)}/${pad(m)}/${y}`;
 }
 
-return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, skippedPhases, finishedUpTo, isPhase, layoutPhases, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
+return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, PROJECT_GROUPINGS, ASSIGNEES, slug, FIELDS, flag, addDays, weekOf, daysBetween, spanText, projectTimeline, todayISO, isOverdue, dueState, dueDayName, DEADLINE_BUCKETS, deadlineBucket, summarise, parseDate, phaseFinished, skippedPhases, finishedUpTo, isPhase, layoutPhases, isDocumentation, parseLinks, formatLinks, labelOf, formatDate };
 })();
 const __changelog = (() => {
 
 const SERVER_API = 11;
 
 const CHANGELOG = [
+  { version: 52, date: '2026-12-23', items: [['Changed', 'A finished phase now ends on its own end date when it has one, and on the day it was marked Done only when it has none. This lets you fill in phases that finished before today.'], ['Added', 'A reminder about this under the phase dates in the edit dialog.']],
+    use: 'If a phase finished earlier or later than its end date says, change the end date to the real day.' },
   { version: 51, date: '2026-12-23', items: [['Added', 'Skipped-phase warning: an amber “!” on a phase that is still open while a later phase is Done. It shows on the project strip, on the phase’s card, and beside the project’s name on the Calendar page.'], ['Changed', 'On the Calendar page, a bar’s solid stretch now stops at the first phase that is still open.']],
     use: 'It is a warning only. Finish the phase, or mark it Done if it was skipped on purpose.' },
   { version: 50, date: '2026-12-23', api: 11, items: [['Added', 'Two switches on the Calendar page: “Phases” draws each project’s phases in place of its bar, and “Countdowns” adds the time left beside each launch date. Both are off until switched on.']],
@@ -1118,6 +1124,7 @@ function cardEditor(card, isNew, ctx = {}) {
       wrap.addEventListener('input', touch);
       wrap.addEventListener('change', touch);
       wraps[f.id] = wrap;
+      if (f.kind === 'hint') { wrap.append(el('p', { class: 'field-hint', text: f.text })); grid.append(wrap); continue; }
       if (f.kind === 'check') {
         const box = el('input', { id, type: 'checkbox' });
         setters[f.id] = v => { box.checked = flag(v); showWhen(); };
@@ -1226,7 +1233,7 @@ function cardEditor(card, isNew, ctx = {}) {
       if (latest === null) { fail('Someone else has deleted this card. Close this dialog.'); save.disabled = true; del.disabled = true; return; }
       let updated = false;
       for (const f of fields) {
-        if (dirty.has(f.id) || same(latest[f.id], base[f.id])) continue;
+        if (!setters[f.id] || dirty.has(f.id) || same(latest[f.id], base[f.id])) continue;
         setters[f.id](latest[f.id]); updated = true;
       }
       base = { ...base, ...latest };
@@ -1237,6 +1244,7 @@ function cardEditor(card, isNew, ctx = {}) {
       const changed = {};
       try {
         for (const f of fields) {
+          if (!readers[f.id]) continue;
           const value = readers[f.id]();
           if (isNew || (dirty.has(f.id) && !same(value, base[f.id]))) changed[f.id] = value;
         }
@@ -2638,7 +2646,7 @@ function mountCanvas(root, source) {
     async add(type) {
       const reqs = requirements();
       const draft = {};
-      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      for (const f of FIELDS) if (f.kind !== 'links' && f.kind !== 'hint') draft[f.id] = f.default ?? '';
       draft.type = type;
       if (type === 'task') draft.requirements = [...cards.values()].filter(c => selected.has(c.id)).map(c => c.id);
       const result = await cardEditor(draft, true, { requirements: type === 'task' ? linkTargets(null) : reqs });
@@ -2657,7 +2665,7 @@ function mountCanvas(root, source) {
     },
     async capture() {
       const draft = {};
-      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      for (const f of FIELDS) if (f.kind !== 'links' && f.kind !== 'hint') draft[f.id] = f.default ?? '';
       draft.type = 'task'; draft.assignee = source.name; draft.requirements = [];
       const result = await cardEditor(draft, true, { requirements: [], ...filing, projectChoice: { options: projects, value: '' }, lockAssignee: true });
       if (!result || !alive) return;

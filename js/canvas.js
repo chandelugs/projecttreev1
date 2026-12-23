@@ -643,7 +643,7 @@ export function mountCanvas(root, source) {
     async add(type) {
       const reqs = requirements();
       const draft = {};
-      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      for (const f of FIELDS) if (f.kind !== 'links' && f.kind !== 'hint') draft[f.id] = f.default ?? '';
       draft.type = type;
       // Whatever is selected is pre-ticked: select a big task, press Add task, and the new one is a part of it.
       if (type === 'task') draft.requirements = [...cards.values()].filter(c => selected.has(c.id)).map(c => c.id);
@@ -665,7 +665,7 @@ export function mountCanvas(root, source) {
     // the task is visible only to them, to whoever added it and to admins, until it is filed.
     async capture() {
       const draft = {};
-      for (const f of FIELDS) if (f.kind !== 'links') draft[f.id] = f.default ?? '';
+      for (const f of FIELDS) if (f.kind !== 'links' && f.kind !== 'hint') draft[f.id] = f.default ?? '';
       draft.type = 'task'; draft.assignee = source.name; draft.requirements = [];
       const result = await cardEditor(draft, true, { requirements: [], ...filing, projectChoice: { options: projects, value: '' }, lockAssignee: true });
       if (!result || !alive) return;

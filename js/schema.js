@@ -60,6 +60,8 @@ export const FIELDS = [
   { id: 'phaseNo', label: 'Phase number', kind: 'text', onlyFor: 'requirement', notFor: 'documentation', when: 'phase', wide: true },
   { id: 'phaseStart', label: 'Phase start date', kind: 'date', onlyFor: 'requirement', notFor: 'documentation', when: 'phase' },
   { id: 'phaseEnd', label: 'Phase end date', kind: 'date', onlyFor: 'requirement', notFor: 'documentation', when: 'phase' },
+  { id: 'phaseHint', kind: 'hint', onlyFor: 'requirement', notFor: 'documentation', when: 'phase', wide: true,
+    text: 'Keep in mind: once a phase is Done, its end date is shown as the day it finished. If it finished earlier or later than planned, change the end date to the real day. With no end date, the day it was marked Done is used.' },
   { id: 'notes', label: 'Notes', kind: 'textarea', wide: true },
   // Clickable links (a Drive folder, a Slack thread). Stored as one "Name | https://…" per line.
   { id: 'links', label: 'Links', kind: 'urls', wide: true },
@@ -136,7 +138,7 @@ export function summarise(cards) {
   // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
   for (const c of cards) {
-    if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && (c.completedAt || today) > s.phasesDoneTo) s.phasesDoneTo = c.completedAt || today; }
+    if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && phaseFinished(c, today) > s.phasesDoneTo) s.phasesDoneTo = phaseFinished(c, today); }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
@@ -157,6 +159,8 @@ export function parseDate(text) {
 }
 // Every project gets one Documentation card: a requirement in every respect except that it
 // stands for a company process, cannot be deleted, and is left out of the requirement count.
+// The day a finished phase counts as finished: its end date if set and not in the future, else the day it was marked Done.
+export const phaseFinished = (c, today = todayISO()) => (/^\d{4}-\d\d-\d\d$/.test(String(c.phaseEnd || '')) && c.phaseEnd <= today ? c.phaseEnd : c.completedAt || today);
 const phaseOrder = cards => cards.filter(c => isPhase(c)).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
 // Skipped phases: a phase is skipped when it is still open while a later-numbered phase is Done.
 // (Only Done counts: a later phase that has merely started may be running alongside on purpose.)
@@ -180,7 +184,7 @@ export function finishedUpTo(summary, today = todayISO()) {
   let upTo = '';
   for (const c of phaseOrder(summary.phaseList)) {
     if (c.status !== 'done') break;
-    if ((c.completedAt || today) > upTo) upTo = c.completedAt || today;
+    if (phaseFinished(c, today) > upTo) upTo = phaseFinished(c, today);
   }
   return upTo;
 }
@@ -197,9 +201,10 @@ export function layoutPhases(cards, start, target, today = todayISO()) {
   const iso = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : '');
   const list = cards.filter(isPhase).sort((a, b) => (Number(a.phaseNo) || 0) - (Number(b.phaseNo) || 0) || String(a.title).localeCompare(String(b.title)));
   const later = (a, b) => (a > b ? a : b);
-  // A finished phase ends on the day it was marked Done. Until that day is known (it is recorded
-  // on save), fall back to its end date if that has passed, otherwise to today.
-  const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : iso(c.completedAt) || (iso(c.phaseEnd) && iso(c.phaseEnd) <= today ? iso(c.phaseEnd) : today));
+  // A finished phase ends on its own end date when it has one (so history can be filled in by
+  // typing dates), otherwise on the day it was marked Done. An end date still in the future
+  // cannot be when it finished, so that falls back to the Done day too.
+  const fixedEnd = c => (c.status !== 'done' ? iso(c.phaseEnd) : phaseFinished(c, today));
   const items = [];
   // cursor: where the next open phase starts. doneTo: where the last finished phase ended, which
   // is where the next finished phase starts. Keeping them apart means a finished phase is always

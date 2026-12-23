@@ -7,6 +7,8 @@
 export const SERVER_API = 11;
 
 export const CHANGELOG = [
+  { version: 52, date: '2026-12-23', items: [['Changed', 'A finished phase now ends on its own end date when it has one, and on the day it was marked Done only when it has none. This lets you fill in phases that finished before today.'], ['Added', 'A reminder about this under the phase dates in the edit dialog.']],
+    use: 'If a phase finished earlier or later than its end date says, change the end date to the real day.' },
   { version: 51, date: '2026-12-23', items: [['Added', 'Skipped-phase warning: an amber “!” on a phase that is still open while a later phase is Done. It shows on the project strip, on the phase’s card, and beside the project’s name on the Calendar page.'], ['Changed', 'On the Calendar page, a bar’s solid stretch now stops at the first phase that is still open.']],
     use: 'It is a warning only. Finish the phase, or mark it Done if it was skipped on purpose.' },
   { version: 50, date: '2026-12-23', api: 11, items: [['Added', 'Two switches on the Calendar page: “Phases” draws each project’s phases in place of its bar, and “Countdowns” adds the time left beside each launch date. Both are off until switched on.']],

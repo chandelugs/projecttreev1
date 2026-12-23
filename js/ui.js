@@ -284,6 +284,8 @@ export function cardEditor(card, isNew, ctx = {}) {
       wrap.addEventListener('input', touch);
       wrap.addEventListener('change', touch);
       wraps[f.id] = wrap;
+      // A hint is a line of guidance, not a field: it holds no value and is never saved.
+      if (f.kind === 'hint') { wrap.append(el('p', { class: 'field-hint', text: f.text })); grid.append(wrap); continue; }
       if (f.kind === 'check') {
         const box = el('input', { id, type: 'checkbox' });
         setters[f.id] = v => { box.checked = flag(v); showWhen(); };
@@ -396,7 +398,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       if (latest === null) { fail('Someone else has deleted this card. Close this dialog.'); save.disabled = true; del.disabled = true; return; }
       let updated = false;
       for (const f of fields) {
-        if (dirty.has(f.id) || same(latest[f.id], base[f.id])) continue;
+        if (!setters[f.id] || dirty.has(f.id) || same(latest[f.id], base[f.id])) continue;
         setters[f.id](latest[f.id]); updated = true;
       }
       base = { ...base, ...latest };
@@ -407,6 +409,7 @@ export function cardEditor(card, isNew, ctx = {}) {
       const changed = {};
       try {
         for (const f of fields) {
+          if (!readers[f.id]) continue;
           const value = readers[f.id]();
           if (isNew || (dirty.has(f.id) && !same(value, base[f.id]))) changed[f.id] = value;
         }

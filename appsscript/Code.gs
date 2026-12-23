@@ -260,7 +260,8 @@ function summarise_(cards, today) {
       s.phases++;
       s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status,
         phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' });
-      const at = String(c.completedAt || today);
+      // The day it finished: its own end date if set and not in the future, else the day it was marked Done.
+      const at = c.phaseEnd && String(c.phaseEnd) <= today ? String(c.phaseEnd) : String(c.completedAt || today);
       if (c.status === 'done' && at > s.phasesDoneTo) s.phasesDoneTo = at;
     }
     if (!(c.type === 'requirement' && c.kind === 'documentation')) s[c.type] = (s[c.type] || 0) + 1;
