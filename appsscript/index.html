@@ -150,6 +150,13 @@ button, input, select { font: inherit; color: inherit; }
 .cal-key-bar { display: inline-block; width: 28px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 10px; }
 .cal-key-bar:first-child { margin-left: 0; }
 
+.cal-queue { margin-top: 28px; }
+.cal-queue-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 12px; }
+.cal-queue-item { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.cal-queue-name { flex: 1 1 auto; min-width: 0; border: 0; background: none; padding: 6px 0; font: inherit; font-size: 14px; color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cal-queue-name:hover { text-decoration: underline; }
+.cal-queue-set { min-height: 28px; padding: 0 8px; font-size: 13px; color: var(--accent); white-space: nowrap; }
+
 /* Canvas screen */
 .topbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 8px;
@@ -598,6 +605,8 @@ const __changelog = (() => {
 const SERVER_API = 10;
 
 const CHANGELOG = [
+  { version: 46, date: '2026-12-23', items: [['Added', 'A queue on the Calendar page: projects with no target launch date yet. Admins can set a project’s dates from there.'], ['Added', 'A “← Calendar” button on a project opened from the Calendar page.']],
+    use: 'In the queue, “Set dates” opens the project’s details. Once a target launch date is saved, the project moves onto the timeline.' },
   { version: 45, date: '2026-12-23', items: [['Added', 'Calendar page: every project with a target launch date on one horizontal timeline, earliest launch first.'], ['Added', 'A “Set dates” reminder at the top of a project that has no target launch date, shown to admins.']],
     use: 'Open it with the Calendar button on the Project Tree page. Click a project’s name there to open it. A project appears once it has a target launch date.' },
   { version: 44, date: '2026-12-23', items: [['Added', 'Project dates: a start date and a target launch date, with a tick to mark the target as tentative. Only admins can set them.'], ['Added', 'A thin timeline strip at the top of each project that has a target date, showing today’s position and the time left.']],
@@ -724,6 +733,7 @@ const nav = {
   get route() { return framed ? current : location.hash.slice(1); },
   go(route) { if (framed) { current = route; listeners.forEach(fn => fn()); } else location.hash = route; },
   onChange(fn) { listeners.push(fn); },
+  viaCalendar: '',
 };
 
 return { nav };
@@ -1935,6 +1945,8 @@ function mountCanvas(root, source) {
   const byAssignee = source.kind === 'assignee';
   const viewKey = byAssignee ? '@' + source.name : source.id;
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
+  const fromCalendar = !byAssignee && nav.viaCalendar === source.id;
+  nav.viaCalendar = '';
   const cameFrom = !byAssignee && focusOnOpen && focusOnOpen.projectId === source.id ? focusOnOpen.from || '' : '';
   let projects = [];
   let alive = true;
@@ -2043,6 +2055,7 @@ function mountCanvas(root, source) {
     timeline,
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
+      fromCalendar ? btn('← Calendar', () => nav.go('calendar'), 'btn-quiet', 'Back to the calendar') : null,
       cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
       title, privateChip, templateChip,
       store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,
@@ -2934,7 +2947,7 @@ return { digest, mountChanges };
 const __calendar = (() => {
 const { store } = __store;
 const { projectTimeline, formatDate, todayISO, daysBetween, addDays } = __schema;
-const { el, loaderAfter, run } = __ui;
+const { el, loaderAfter, run, toast, projectEditor } = __ui;
 const { nav } = __nav;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_WIDTH = 84;
@@ -2952,12 +2965,32 @@ function mountCalendar(root) {
       body));
   root.replaceChildren(screen);
 
+  const open = p => { nav.viaCalendar = p.id; nav.go('p-' + p.id); };
+  async function setDates(p) {
+    const result = await projectEditor(p, store.api);
+    if (!result || !alive) return;
+    const patch = result.action === 'archive' ? { archived: true } : result.project;
+    if (!await run(store.updateProject(p.id, patch)) || !alive) return;
+    toast(result.action === 'archive' ? 'Project archived' : patch.target ? 'On the calendar' : 'Project saved');
+    const list = await run(store.listProjects());
+    if (alive && list) render(list);
+  }
+  function queue(projects) {
+    const waiting = projects.filter(p => !p.archived && !p.template && !projectTimeline(p)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!waiting.length) return null;
+    const admin = store.me.admin;
+    return el('section', { class: 'cal-queue' },
+      el('h2', { class: 'section-title', text: `Queue: no target launch date yet (${waiting.length})` }),
+      el('ul', { class: 'cal-queue-list' }, ...waiting.map(p => el('li', { class: 'cal-queue-item' },
+        el('button', { class: 'cal-queue-name', type: 'button', text: p.name, 'aria-label': 'Open ' + p.name, onclick: () => open(p) }),
+        admin ? el('button', { class: 'btn btn-quiet cal-queue-set', type: 'button', text: 'Set dates', 'aria-label': 'Set dates for ' + p.name, onclick: () => setDates(p) }) : null))));
+  }
   function render(projects) {
     const today = todayISO();
     const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
       .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
     if (!rows.length) {
-      body.replaceChildren(el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set one in a project’s Edit dialog and it will appear here.' : '') }));
+      body.replaceChildren(...[el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set dates for a project in the queue below and it will appear here.' : '') }), queue(projects)].filter(Boolean));
       return;
     }
     let from = today, to = today;
@@ -2975,15 +3008,15 @@ function mountCalendar(root) {
     for (const { p, t } of rows) {
       const state = (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
       const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
-      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => nav.go('p-' + p.id) }));
+      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
       const bar = t.start && t.start < t.target ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` }) : null;
       track.append(el('div', { class: 'cal-row' + state }, ...[bar,
         el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
-    body.replaceChildren(el('div', { class: 'cal-wrap' }, names, scroller),
+    body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
       el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Start to target launch', el('span', { class: 'cal-key-bar tentative' }), 'Tentative target',
-        el('span', { class: 'cal-key-bar late' }), 'Past its target'));
+        el('span', { class: 'cal-key-bar late' }), 'Past its target'), queue(projects)].filter(Boolean));
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);
   }

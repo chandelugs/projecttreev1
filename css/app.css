@@ -143,6 +143,13 @@ button, input, select { font: inherit; color: inherit; }
 .cal-key-bar { display: inline-block; width: 28px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 10px; }
 .cal-key-bar:first-child { margin-left: 0; }
 
+.cal-queue { margin-top: 28px; }
+.cal-queue-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 12px; }
+.cal-queue-item { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.cal-queue-name { flex: 1 1 auto; min-width: 0; border: 0; background: none; padding: 6px 0; font: inherit; font-size: 14px; color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cal-queue-name:hover { text-decoration: underline; }
+.cal-queue-set { min-height: 28px; padding: 0 8px; font-size: 13px; color: var(--accent); white-space: nowrap; }
+
 /* Canvas screen */
 .topbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 8px;

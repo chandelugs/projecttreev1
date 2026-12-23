@@ -3,7 +3,7 @@
 // places it. Kept deliberately bare: a bar from start to launch, the launch date, and today.
 import { store } from './store.js';
 import { projectTimeline, formatDate, todayISO, daysBetween, addDays } from './schema.js';
-import { el, loaderAfter, run } from './ui.js';
+import { el, loaderAfter, run, toast, projectEditor } from './ui.js';
 import { nav } from './nav.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -22,12 +22,34 @@ export function mountCalendar(root) {
       body));
   root.replaceChildren(screen);
 
+  const open = p => { nav.viaCalendar = p.id; nav.go('p-' + p.id); };
+  // Admins set a queued project's dates here; saving moves it onto the timeline.
+  async function setDates(p) {
+    const result = await projectEditor(p, store.api);
+    if (!result || !alive) return;
+    const patch = result.action === 'archive' ? { archived: true } : result.project;
+    if (!await run(store.updateProject(p.id, patch)) || !alive) return;
+    toast(result.action === 'archive' ? 'Project archived' : patch.target ? 'On the calendar' : 'Project saved');
+    const list = await run(store.listProjects());
+    if (alive && list) render(list);
+  }
+  // The queue: projects that have no target launch date yet, so are not on the timeline.
+  function queue(projects) {
+    const waiting = projects.filter(p => !p.archived && !p.template && !projectTimeline(p)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!waiting.length) return null;
+    const admin = store.me.admin;
+    return el('section', { class: 'cal-queue' },
+      el('h2', { class: 'section-title', text: `Queue: no target launch date yet (${waiting.length})` }),
+      el('ul', { class: 'cal-queue-list' }, ...waiting.map(p => el('li', { class: 'cal-queue-item' },
+        el('button', { class: 'cal-queue-name', type: 'button', text: p.name, 'aria-label': 'Open ' + p.name, onclick: () => open(p) }),
+        admin ? el('button', { class: 'btn btn-quiet cal-queue-set', type: 'button', text: 'Set dates', 'aria-label': 'Set dates for ' + p.name, onclick: () => setDates(p) }) : null))));
+  }
   function render(projects) {
     const today = todayISO();
     const rows = projects.filter(p => !p.archived && !p.template).map(p => ({ p, t: projectTimeline(p, today) })).filter(r => r.t)
       .sort((a, b) => (a.t.target < b.t.target ? -1 : a.t.target > b.t.target ? 1 : a.p.name.localeCompare(b.p.name)));
     if (!rows.length) {
-      body.replaceChildren(el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set one in a project’s Edit dialog and it will appear here.' : '') }));
+      body.replaceChildren(...[el('p', { class: 'empty', text: 'No project has a target launch date yet.' + (store.me.admin ? ' Set dates for a project in the queue below and it will appear here.' : '') }), queue(projects)].filter(Boolean));
       return;
     }
     // The span shown: whole months, from the earliest start (or today) to the latest launch.
@@ -46,16 +68,16 @@ export function mountCalendar(root) {
     for (const { p, t } of rows) {
       const state = (t.late ? ' late' : '') + (t.tentative ? ' tentative' : '');
       const label = `${p.name}: ${t.start ? formatDate(t.start) + ' to ' : 'launch '}${formatDate(t.target)}${t.tentative ? ', tentative' : ''}${t.late ? ', past the target' : ''}`;
-      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => nav.go('p-' + p.id) }));
+      names.append(el('button', { class: 'cal-name', type: 'button', text: p.name, title: p.name, 'aria-label': 'Open ' + label, onclick: () => open(p) }));
       // Without a start date there is no bar to draw, only the launch marker.
       const bar = t.start && t.start < t.target ? el('span', { class: 'cal-bar', style: `left:${at(t.start)};width:calc(${at(t.target)} - ${at(t.start)})` }) : null;
       track.append(el('div', { class: 'cal-row' + state }, ...[bar,
         el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
-    body.replaceChildren(el('div', { class: 'cal-wrap' }, names, scroller),
+    body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
       el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Start to target launch', el('span', { class: 'cal-key-bar tentative' }), 'Tentative target',
-        el('span', { class: 'cal-key-bar late' }), 'Past its target'));
+        el('span', { class: 'cal-key-bar late' }), 'Past its target'), queue(projects)].filter(Boolean));
     // Open with today in view when the timeline is wider than the page.
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);

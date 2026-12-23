@@ -33,6 +33,9 @@ export function mountCanvas(root, source) {
   const viewKey = byAssignee ? '@' + source.name : source.id;
   const load = () => (byAssignee ? store.loadAssignee(source.name) : store.loadProject(source.id));
   // Set if this project was opened from a task on someone's canvas; that canvas is the way back.
+  // Opened from the calendar: offer the way back there.
+  const fromCalendar = !byAssignee && nav.viaCalendar === source.id;
+  nav.viaCalendar = '';
   const cameFrom = !byAssignee && focusOnOpen && focusOnOpen.projectId === source.id ? focusOnOpen.from || '' : '';
   let projects = [];
   let alive = true;
@@ -154,6 +157,7 @@ export function mountCanvas(root, source) {
     timeline,
     el('div', { class: 'topbar' },
       btn('← Projects', () => { nav.go('projects'); }, 'btn-quiet', 'Back to projects'),
+      fromCalendar ? btn('← Calendar', () => nav.go('calendar'), 'btn-quiet', 'Back to the calendar') : null,
       cameFrom ? btn(cameFrom === store.me.name ? '← My tasks' : '← ' + cameFrom + '’s tasks', () => nav.go('a-' + slug(cameFrom)), 'btn-quiet', 'Back to ' + (cameFrom === store.me.name ? 'my' : cameFrom + '’s') + ' tasks') : null,
       title, privateChip, templateChip,
       store.me.admin && !byAssignee ? btn('Edit project', () => editProject(), 'btn-quiet', 'Edit project details') : null,

@@ -7,6 +7,8 @@
 export const SERVER_API = 10;
 
 export const CHANGELOG = [
+  { version: 46, date: '2026-12-23', items: [['Added', 'A queue on the Calendar page: projects with no target launch date yet. Admins can set a project’s dates from there.'], ['Added', 'A “← Calendar” button on a project opened from the Calendar page.']],
+    use: 'In the queue, “Set dates” opens the project’s details. Once a target launch date is saved, the project moves onto the timeline.' },
   { version: 45, date: '2026-12-23', items: [['Added', 'Calendar page: every project with a target launch date on one horizontal timeline, earliest launch first.'], ['Added', 'A “Set dates” reminder at the top of a project that has no target launch date, shown to admins.']],
     use: 'Open it with the Calendar button on the Project Tree page. Click a project’s name there to open it. A project appears once it has a target launch date.' },
   { version: 44, date: '2026-12-23', items: [['Added', 'Project dates: a start date and a target launch date, with a tick to mark the target as tentative. Only admins can set them.'], ['Added', 'A thin timeline strip at the top of each project that has a target date, showing today’s position and the time left.']],

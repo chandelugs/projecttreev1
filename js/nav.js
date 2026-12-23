@@ -8,4 +8,6 @@ export const nav = {
   get route() { return framed ? current : location.hash.slice(1); },
   go(route) { if (framed) { current = route; listeners.forEach(fn => fn()); } else location.hash = route; },
   onChange(fn) { listeners.push(fn); },
+  // Remembers that the next project page is being opened from the calendar, so it can offer the way back.
+  viaCalendar: '',
 };
