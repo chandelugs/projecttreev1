@@ -188,6 +188,10 @@ button, input, select { font: inherit; color: inherit; }
 .cal-switch::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
 .cal-switch[aria-pressed="true"]::before { background: currentColor; }
 .cal-phase { cursor: default; }
+/* A task due date on a project's row: a small diamond under the bar. */
+.cal-task { position: absolute; bottom: 3px; width: 8px; height: 8px; margin-left: -4px; background: var(--ink); border: 1px solid var(--surface); box-sizing: border-box; transform: rotate(45deg); z-index: 2; }
+.cal-task.overdue { background: var(--danger); }
+.cal-key-task { position: static; display: inline-block; margin-left: 12px; margin-right: 2px; }
 .cal-queue { margin-top: 28px; }
 .cal-queue-list[hidden] { display: none; }
 .cal-queue-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 12px; }
@@ -609,9 +613,20 @@ function deadlineBucket(card, today = todayISO()) {
 function summarise(cards) {
   const today = todayISO();
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
+  s.taskDues = [];
+  const byId = new Map(cards.map(c => [c.id, c]));
+  const inPhase = (c, seen) => (c.requirements || []).some(id => {
+    const up = byId.get(id);
+    if (!up) return false;
+    if (isPhase(up)) return true;
+    if (up.type !== 'task' || seen.has(id)) return false;
+    seen.add(id);
+    return inPhase(up, seen);
+  });
   for (const c of cards) {
     if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && phaseFinished(c, today) > s.phasesDoneTo) s.phasesDoneTo = phaseFinished(c, today); }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
+    if (c.type === 'task' && c.status !== 'done' && c.due && !inPhase(c, new Set([c.id]))) s.taskDues.push({ due: c.due, title: c.title });
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
     if (isOverdue(c, today)) s.overdue++;
@@ -716,9 +731,11 @@ return { CARD_TYPES, STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_FIELDS, P
 })();
 const __changelog = (() => {
 
-const SERVER_API = 11;
+const SERVER_API = 12;
 
 const CHANGELOG = [
+  { version: 53, date: '2026-12-24', api: 12, items: [['Added', 'A “Tasks” switch on the Calendar page. It marks, on each project’s row, the due dates of open tasks that are outside every phase. A task counts as inside a phase when it is linked to one, or is a part of a task that is.']],
+    use: 'Switch it on above the timeline and hover over a marker to see the tasks due that day. Tasks with no due date are not shown.' },
   { version: 52, date: '2026-12-23', items: [['Changed', 'A finished phase now ends on its own end date when it has one, and on the day it was marked Done only when it has none. This lets you fill in phases that finished before today.'], ['Added', 'A reminder about this under the phase dates in the edit dialog.']],
     use: 'If a phase finished earlier or later than its end date says, change the end date to the real day.' },
   { version: 51, date: '2026-12-23', items: [['Added', 'Skipped-phase warning: an amber “!” on a phase that is still open while a later phase is Done. It shows on the project strip, on the phase’s card, and beside the project’s name on the Calendar page.'], ['Changed', 'On the Calendar page, a bar’s solid stretch now stops at the first phase that is still open.']],
@@ -1591,7 +1608,7 @@ function copyCardsLocal(source, target) {
   return added;
 }
 const localStore = {
-  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 11, unseen: {},
+  remote: false, viewSaveDelay: 400, me: { email: '', name: 'Chan Leong', admin: true, canCreate: true }, api: 12, unseen: {},
   async weekChanges() { return []; },
   async history() { return { rows: [], from: todayISO(), to: todayISO(), page: 0, canOlder: false, hasOlder: false }; },
   async markUnseen(items) {
@@ -3134,7 +3151,7 @@ const { el, loaderAfter, run, toast, projectEditor } = __ui;
 const { nav } = __nav;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_WIDTH = 84;
-const show = { phases: false, countdowns: false };
+const show = { phases: false, countdowns: false, tasks: false };
 const firstOfMonth = iso => iso.slice(0, 8) + '01';
 const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
@@ -3149,7 +3166,8 @@ function mountCalendar(root) {
   };
   const switches = el('div', { class: 'cal-switches', role: 'group', 'aria-label': 'What the timeline shows' },
     store.api >= 11 ? switchFor('phases', 'Phases', 'Show each project’s phases in place of its bar') : null,
-    switchFor('countdowns', 'Countdowns', 'Show the time left beside each launch date'));
+    switchFor('countdowns', 'Countdowns', 'Show the time left beside each launch date'),
+    store.api >= 12 ? switchFor('tasks', 'Tasks', 'Mark the due dates of open tasks that are outside every phase') : null);
   const screen = el('div', { class: 'screen report' },
     el('div', { class: 'report-inner cal-inner' },
       el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
@@ -3225,13 +3243,17 @@ function mountCalendar(root) {
           skipped.has(c.id) ? el('span', { class: 'phase-warn', text: '!' }) : null,
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
       });
-      track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases,
+      const dues = new Map();
+      if (show.tasks && p.summary && p.summary.taskDues) for (const d of p.summary.taskDues) dues.set(d.due, [...(dues.get(d.due) || []), d.title]);
+      const marks = [...dues].map(([due, titles]) => el('span', { class: 'cal-task' + (due < today ? ' overdue' : ''), style: `left:${at(due < from ? from : due > to ? to : due)}`,
+        title: `Due ${formatDate(due)}${due < today ? ' (overdue)' : ''}: ${titles.join('; ')}`, role: 'img', 'aria-label': `${titles.length} task${titles.length === 1 ? '' : 's'} due ${formatDate(due)}${due < today ? ', overdue' : ''}` }));
+      track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases, ...marks,
         el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) + (t.tentative ? ' (tentative)' : '') + (show.countdowns ? ' · ' + t.text : '') }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
       el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Finished so far', el('span', { class: 'cal-key-bar pale' }), 'Still to come', el('span', { class: 'cal-key-dot' }), 'Tentative launch date',
-        el('span', { class: 'cal-key-bar late' }), 'Past its target', el('span', { class: 'phase-warn cal-key-warn', text: '!' }), 'A phase was skipped'), queue(projects)].filter(Boolean));
+        el('span', { class: 'cal-key-bar late' }), 'Past its target', el('span', { class: 'phase-warn cal-key-warn', text: '!' }), 'A phase was skipped', ...(show.tasks ? [el('span', { class: 'cal-task cal-key-task' }), 'Task due, outside every phase', el('span', { class: 'cal-task overdue cal-key-task' }), 'Overdue task'] : [])), queue(projects)].filter(Boolean));
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);
   }

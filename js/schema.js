@@ -137,9 +137,22 @@ export function summarise(cards) {
   const today = todayISO();
   // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
+  // taskDues: open tasks with a due date that sit outside every phase, for the Calendar's Tasks switch.
+  // A task is inside a phase when it is linked to one, or is a part of a task that is.
+  s.taskDues = [];
+  const byId = new Map(cards.map(c => [c.id, c]));
+  const inPhase = (c, seen) => (c.requirements || []).some(id => {
+    const up = byId.get(id);
+    if (!up) return false;
+    if (isPhase(up)) return true;
+    if (up.type !== 'task' || seen.has(id)) return false;
+    seen.add(id);
+    return inPhase(up, seen);
+  });
   for (const c of cards) {
     if (isPhase(c)) { s.phases++; s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status, phaseStart: c.phaseStart || '', phaseEnd: c.phaseEnd || '', completedAt: c.completedAt || '' }); if (c.status === 'done' && phaseFinished(c, today) > s.phasesDoneTo) s.phasesDoneTo = phaseFinished(c, today); }
     if (!isDocumentation(c)) s[c.type] = (s[c.type] || 0) + 1;
+    if (c.type === 'task' && c.status !== 'done' && c.due && !inPhase(c, new Set([c.id]))) s.taskDues.push({ due: c.due, title: c.title });
     if (c.type === 'task' && c.status !== 'done') s.openTasks++;
     if (c.status === 'done') continue;
     if (isOverdue(c, today)) s.overdue++;

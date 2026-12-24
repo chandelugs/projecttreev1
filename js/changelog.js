@@ -4,9 +4,11 @@
 // "api" is set when the entry also needs the server (Code.gs) at that level to be deployed.
 
 // The server level the newest features need. Keep in step with boot() in appsscript/Code.gs.
-export const SERVER_API = 11;
+export const SERVER_API = 12;
 
 export const CHANGELOG = [
+  { version: 53, date: '2026-12-24', api: 12, items: [['Added', 'A “Tasks” switch on the Calendar page. It marks, on each project’s row, the due dates of open tasks that are outside every phase. A task counts as inside a phase when it is linked to one, or is a part of a task that is.']],
+    use: 'Switch it on above the timeline and hover over a marker to see the tasks due that day. Tasks with no due date are not shown.' },
   { version: 52, date: '2026-12-23', items: [['Changed', 'A finished phase now ends on its own end date when it has one, and on the day it was marked Done only when it has none. This lets you fill in phases that finished before today.'], ['Added', 'A reminder about this under the phase dates in the edit dialog.']],
     use: 'If a phase finished earlier or later than its end date says, change the end date to the real day.' },
   { version: 51, date: '2026-12-23', items: [['Added', 'Skipped-phase warning: an amber “!” on a phase that is still open while a later phase is Done. It shows on the project strip, on the phase’s card, and beside the project’s name on the Calendar page.'], ['Changed', 'On the Calendar page, a bar’s solid stretch now stops at the first phase that is still open.']],

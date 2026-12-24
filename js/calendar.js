@@ -9,7 +9,7 @@ import { nav } from './nav.js';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_WIDTH = 84;
 // What the page shows beyond bars and launch dates. Off on arrival; kept while Project Tree stays open.
-const show = { phases: false, countdowns: false };
+const show = { phases: false, countdowns: false, tasks: false };
 const firstOfMonth = iso => iso.slice(0, 8) + '01';
 const nextMonth = iso => { const [y, m] = iso.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
@@ -25,7 +25,8 @@ export function mountCalendar(root) {
   // The Phases switch needs phase details from the server (api 11).
   const switches = el('div', { class: 'cal-switches', role: 'group', 'aria-label': 'What the timeline shows' },
     store.api >= 11 ? switchFor('phases', 'Phases', 'Show each project’s phases in place of its bar') : null,
-    switchFor('countdowns', 'Countdowns', 'Show the time left beside each launch date'));
+    switchFor('countdowns', 'Countdowns', 'Show the time left beside each launch date'),
+    store.api >= 12 ? switchFor('tasks', 'Tasks', 'Mark the due dates of open tasks that are outside every phase') : null);
   const screen = el('div', { class: 'screen report' },
     el('div', { class: 'report-inner cal-inner' },
       el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),
@@ -111,13 +112,19 @@ export function mountCalendar(root) {
           skipped.has(c.id) ? el('span', { class: 'phase-warn', text: '!' }) : null,
           el('span', { class: 'timeline-phase-text', text: (it.done ? '✓ ' : '') + c.phaseNo + ' ' + c.title }));
       });
-      track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases,
+      // With Tasks on: one marker per due date for open tasks outside every phase. A date beyond the
+      // months shown is pinned to the nearest edge; its real date is in the hover text.
+      const dues = new Map();
+      if (show.tasks && p.summary && p.summary.taskDues) for (const d of p.summary.taskDues) dues.set(d.due, [...(dues.get(d.due) || []), d.title]);
+      const marks = [...dues].map(([due, titles]) => el('span', { class: 'cal-task' + (due < today ? ' overdue' : ''), style: `left:${at(due < from ? from : due > to ? to : due)}`,
+        title: `Due ${formatDate(due)}${due < today ? ' (overdue)' : ''}: ${titles.join('; ')}`, role: 'img', 'aria-label': `${titles.length} task${titles.length === 1 ? '' : 's'} due ${formatDate(due)}${due < today ? ', overdue' : ''}` }));
+      track.append(el('div', { class: 'cal-row' + state, style: `height:${height}px` }, ...[blocks.length ? null : bar, ...phases, ...marks,
         el('span', { class: 'cal-end', style: `left:${at(t.target)}` }, el('span', { class: 'cal-dot' }), el('span', { class: 'cal-date', text: formatDate(t.target) + (t.tentative ? ' (tentative)' : '') + (show.countdowns ? ' · ' + t.text : '') }))].filter(Boolean)));
     }
     const scroller = el('div', { class: 'cal-scroll', tabindex: '0', role: 'group', 'aria-label': 'Timeline of projects' }, track);
     body.replaceChildren(...[el('div', { class: 'cal-wrap' }, names, scroller),
       el('p', { class: 'cal-key' }, el('span', { class: 'cal-key-bar' }), 'Finished so far', el('span', { class: 'cal-key-bar pale' }), 'Still to come', el('span', { class: 'cal-key-dot' }), 'Tentative launch date',
-        el('span', { class: 'cal-key-bar late' }), 'Past its target', el('span', { class: 'phase-warn cal-key-warn', text: '!' }), 'A phase was skipped'), queue(projects)].filter(Boolean));
+        el('span', { class: 'cal-key-bar late' }), 'Past its target', el('span', { class: 'phase-warn cal-key-warn', text: '!' }), 'A phase was skipped', ...(show.tasks ? [el('span', { class: 'cal-task cal-key-task' }), 'Task due, outside every phase', el('span', { class: 'cal-task overdue cal-key-task' }), 'Overdue task'] : [])), queue(projects)].filter(Boolean));
     // Open with today in view when the timeline is wider than the page.
     const x = daysBetween(from, today) / total * track.scrollWidth;
     scroller.scrollLeft = Math.max(0, x - 120);

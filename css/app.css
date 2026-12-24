@@ -181,6 +181,10 @@ button, input, select { font: inherit; color: inherit; }
 .cal-switch::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
 .cal-switch[aria-pressed="true"]::before { background: currentColor; }
 .cal-phase { cursor: default; }
+/* A task due date on a project's row: a small diamond under the bar. */
+.cal-task { position: absolute; bottom: 3px; width: 8px; height: 8px; margin-left: -4px; background: var(--ink); border: 1px solid var(--surface); box-sizing: border-box; transform: rotate(45deg); z-index: 2; }
+.cal-task.overdue { background: var(--danger); }
+.cal-key-task { position: static; display: inline-block; margin-left: 12px; margin-right: 2px; }
 .cal-queue { margin-top: 28px; }
 .cal-queue-list[hidden] { display: none; }
 .cal-queue-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 12px; }

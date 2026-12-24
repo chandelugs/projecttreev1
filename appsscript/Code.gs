@@ -255,7 +255,23 @@ function summarise_(cards, today) {
   // phases: how many phases the project has; phasesDoneTo: the day its latest finished phase was finished.
   // phaseList: what the Calendar page needs to draw each phase, and nothing more.
   const s = { requirement: 0, task: 0, openTasks: 0, overdue: 0, highOpen: 0, nextDue: '', phases: 0, phasesDoneTo: '', phaseList: [] };
+  // taskDues: open tasks with a due date that sit outside every phase, for the Calendar's Tasks switch.
+  // A task is inside a phase when it is linked to one, or is a part of a task that is.
+  s.taskDues = [];
+  const byId = {}, phaseIds = {};
+  cards.forEach(function (c) { byId[c.id] = c; if (c.type === 'requirement' && c.kind !== 'documentation' && bool_(c.phase)) phaseIds[c.id] = true; });
+  const inPhase = function (c, seen) {
+    // Rows come straight from the Sheet here, where the links are one comma-separated cell.
+    return String(c.requirements || '').split(',').filter(String).some(function (id) {
+      if (phaseIds[id]) return true;
+      const up = byId[id];
+      if (!up || up.type !== 'task' || seen[id]) return false;
+      seen[id] = true;
+      return inPhase(up, seen);
+    });
+  };
   cards.forEach(function (c) {
+    if (c.type === 'task' && c.status !== 'done' && c.due) { const seen = {}; seen[c.id] = true; if (!inPhase(c, seen)) s.taskDues.push({ due: String(c.due), title: c.title }); }
     if (c.type === 'requirement' && c.kind !== 'documentation' && bool_(c.phase)) {
       s.phases++;
       s.phaseList.push({ id: c.id, type: 'requirement', phase: true, phaseNo: c.phaseNo, title: c.title, status: c.status,
@@ -295,7 +311,7 @@ function boot() {
     if (c.type !== 'task' || !c.assignee || !bool_(c.unseen)) return;
     if (c.projectId ? active[c.projectId] : seesUnfiled_(me, c)) unseen[c.assignee] = (unseen[c.assignee] || 0) + 1;
   });
-  return { me: me, projects: projects, unseen: unseen, api: 11 };
+  return { me: me, projects: projects, unseen: unseen, api: 12 };
 }
 
 // templateId: start the new project with a copy of that template's cards.
