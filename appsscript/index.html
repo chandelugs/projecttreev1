@@ -382,6 +382,8 @@ button.card-project:hover { text-decoration-thickness: 2px; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .calendar-head { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 0; }
 .calendar-day { min-height: 30px; min-width: 0; width: 100%; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 120ms ease-out; }
+.calendar-pad { min-height: 30px; }
+.calendar-month { min-width: 9em; text-align: center; }
 .calendar-day:hover { border-color: var(--muted); }
 .calendar-day:active { transform: scale(.94); }
 .calendar-day.today { border-color: var(--accent); font-weight: 700; }
@@ -734,6 +736,7 @@ const __changelog = (() => {
 const SERVER_API = 12;
 
 const CHANGELOG = [
+  { version: 55, date: '2026-12-24', items: [['Fixed', 'The pop-up calendar for choosing a date now stays the same size for every month, so the dialog no longer shifts as you move between months.']] },
   { version: 54, date: '2026-12-24', items: [['Changed', 'The Calendar page’s “Tasks” switch is now labelled “Tasks without a phase”, to say what it shows.']] },
   { version: 53, date: '2026-12-24', api: 12, items: [['Added', 'A “Tasks” switch on the Calendar page. It marks, on each project’s row, the due dates of open tasks that are outside every phase. A task counts as inside a phase when it is linked to one, or is a part of a task that is.']],
     use: 'Switch it on above the timeline and hover over a marker to see the tasks due that day. Tasks with no due date are not shown.' },
@@ -1078,13 +1081,14 @@ function datePicker(input) {
     const first = `${month}-01`, lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate();
     const step = n => () => { const d = new Date(y, m - 1 + n, 1); month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; draw(); };
     const grid = el('div', { class: 'calendar-grid' }, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => el('span', { class: 'calendar-head', text: d })));
-    for (let i = 0; i < lead; i++) grid.append(el('span', {}));
+    for (let i = 0; i < lead; i++) grid.append(el('span', { class: 'calendar-pad' }));
     for (let d = 1; d <= days; d++) {
       const iso = addDays(first, d - 1);
       const b = el('button', { class: 'calendar-day' + (iso === today ? ' today' : '') + (iso === chosen ? ' chosen' : ''), type: 'button', text: String(d), 'aria-label': formatDate(iso), onclick: () => pick(iso) });
       if (iso === chosen) b.setAttribute('aria-pressed', 'true');
       grid.append(b);
     }
+    for (let i = lead + days; i < 42; i++) grid.append(el('span', { class: 'calendar-pad' }));
     panel.replaceChildren(
       el('div', { class: 'calendar-bar' },
         el('button', { class: 'btn btn-quiet', type: 'button', text: '←', 'aria-label': 'Previous month', onclick: step(-1) }),

@@ -208,13 +208,15 @@ function datePicker(input) {
     const first = `${month}-01`, lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate();
     const step = n => () => { const d = new Date(y, m - 1 + n, 1); month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; draw(); };
     const grid = el('div', { class: 'calendar-grid' }, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => el('span', { class: 'calendar-head', text: d })));
-    for (let i = 0; i < lead; i++) grid.append(el('span', {}));
+    for (let i = 0; i < lead; i++) grid.append(el('span', { class: 'calendar-pad' }));
     for (let d = 1; d <= days; d++) {
       const iso = addDays(first, d - 1);
       const b = el('button', { class: 'calendar-day' + (iso === today ? ' today' : '') + (iso === chosen ? ' chosen' : ''), type: 'button', text: String(d), 'aria-label': formatDate(iso), onclick: () => pick(iso) });
       if (iso === chosen) b.setAttribute('aria-pressed', 'true');
       grid.append(b);
     }
+    // Always six weeks of cells, so the calendar keeps one size whichever month is shown.
+    for (let i = lead + days; i < 42; i++) grid.append(el('span', { class: 'calendar-pad' }));
     panel.replaceChildren(
       el('div', { class: 'calendar-bar' },
         el('button', { class: 'btn btn-quiet', type: 'button', text: '←', 'aria-label': 'Previous month', onclick: step(-1) }),
