@@ -26,7 +26,7 @@ export function mountCalendar(root) {
   const switches = el('div', { class: 'cal-switches', role: 'group', 'aria-label': 'What the timeline shows' },
     store.api >= 11 ? switchFor('phases', 'Phases', 'Show each project’s phases in place of its bar') : null,
     switchFor('countdowns', 'Countdowns', 'Show the time left beside each launch date'),
-    store.api >= 12 ? switchFor('tasks', 'Tasks', 'Mark the due dates of open tasks that are outside every phase') : null);
+    store.api >= 12 ? switchFor('tasks', 'Tasks without a phase', 'Mark the due dates of open tasks that are outside every phase') : null);
   const screen = el('div', { class: 'screen report' },
     el('div', { class: 'report-inner cal-inner' },
       el('div', {}, el('button', { class: 'btn btn-quiet', type: 'button', text: '← Projects', 'aria-label': 'Back to projects', onclick: () => nav.go('projects') })),

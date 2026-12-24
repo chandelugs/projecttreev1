@@ -7,6 +7,7 @@
 export const SERVER_API = 12;
 
 export const CHANGELOG = [
+  { version: 54, date: '2026-12-24', items: [['Changed', 'The Calendar page’s “Tasks” switch is now labelled “Tasks without a phase”, to say what it shows.']] },
   { version: 53, date: '2026-12-24', api: 12, items: [['Added', 'A “Tasks” switch on the Calendar page. It marks, on each project’s row, the due dates of open tasks that are outside every phase. A task counts as inside a phase when it is linked to one, or is a part of a task that is.']],
     use: 'Switch it on above the timeline and hover over a marker to see the tasks due that day. Tasks with no due date are not shown.' },
   { version: 52, date: '2026-12-23', items: [['Changed', 'A finished phase now ends on its own end date when it has one, and on the day it was marked Done only when it has none. This lets you fill in phases that finished before today.'], ['Added', 'A reminder about this under the phase dates in the edit dialog.']],
