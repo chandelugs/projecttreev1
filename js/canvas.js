@@ -512,8 +512,21 @@ export function mountCanvas(root, source) {
     // On a person's canvas a task's project can be chosen or changed. (Older servers: only a
     // task with no project yet can be given one.)
     const noProject = byAssignee && card.type === 'task' && (store.api >= 9 || (!card.projectId && store.api >= 8));
+    // Inside a project a task can be moved to another project too. The choice lists the projects
+    // this person can see, leaving out archived ones and templates (but always the one it is in).
+    let moveHere = !byAssignee && card.type === 'task' && store.api >= 9, others = [];
+    if (moveHere) {
+      const all = store.peekProjects() || await store.listProjects().catch(() => null);
+      if (!alive) return;
+      others = (all || []).filter(p => p.id === source.id || (!p.archived && !p.template)).map(p => ({ id: p.id, name: p.name }));
+      if (!others.some(p => p.id === source.id)) others.unshift({ id: source.id, name: title.textContent || 'This project' });
+      projects = others;
+      moveHere = !!all;
+    }
+    const here = byAssignee ? card.projectId || '' : source.id;
     const result = await cardEditor(card, false, { requirements: noProject ? [] : linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee && !noProject, latest, extra,
       ...(noProject ? { emptyLinks: filing.emptyLinks, loadTargets: pid => targetsIn(pid, id), projectChoice: { options: projects, value: card.projectId || '' } } : {}),
+      ...(moveHere ? { emptyLinks: filing.emptyLinks, loadTargets: pid => (pid === source.id ? Promise.resolve(linkTargets(card)) : targetsIn(pid, id)), projectChoice: { options: others, value: source.id } } : {}),
       project: byAssignee && card.projectId ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
@@ -549,12 +562,14 @@ export function mountCanvas(root, source) {
     // Send only what this person changed, so edits others made to the rest of the card survive.
     // (An older server needs the whole card, as before.)
     // moveTo is undefined unless the project was changed; '' means "taken out to no project".
-    const chosen = noProject ? result.projectId || '' : card.projectId || '';
-    const moveTo = noProject && chosen !== (card.projectId || '') ? chosen : undefined;
+    const canMove = noProject || moveHere;
+    const chosen = canMove ? result.projectId || '' : here;
+    const moveTo = canMove && chosen !== here ? chosen : undefined;
     const moving = moveTo !== undefined;
-    if (moving && card.parts && card.parts.total) {
-      const n = card.parts.total;
-      const ok = await confirmDialog({ title: 'Move this task without its parts?', body: `It has ${n} part${n === 1 ? '' : 's'} in ${card.projectName || 'its project'}. ${n === 1 ? 'It' : 'They'} will stay there, no longer linked to it.`, confirmLabel: 'Move the task' });
+    const partCount = byAssignee ? (card.parts ? card.parts.total : 0) : partsOfTask(id).length;
+    if (moving && partCount) {
+      const n = partCount;
+      const ok = await confirmDialog({ title: 'Move this task without its parts?', body: `It has ${n} part${n === 1 ? '' : 's'} in ${byAssignee ? card.projectName || 'its project' : projectNameOf(source.id) || 'this project'}. ${n === 1 ? 'It' : 'They'} will stay there, no longer linked to it.`, confirmLabel: 'Move the task' });
       if (!alive || !ok) return;
     }
     if (moving) {
@@ -574,6 +589,16 @@ export function mountCanvas(root, source) {
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
       commit(store.saveCard(card.projectId, payload), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
+      return;
+    }
+    // Moved out of the project being shown: the card leaves this canvas, and its parts stay unlinked.
+    if (moving && !byAssignee) {
+      removeCard(id);
+      for (const c of cards.values()) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
+      syncParts(); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0;
+      const going = store.saveCard(source.id, payload);
+      commit(going, moveTo ? 'Moved to ' + saved.projectName : 'Taken out of this project', () => { if (alive) refresh(true); });
+      going.then(() => setTimeout(() => { if (alive) refresh(true); }, 500), () => {});
       return;
     }
     cards.set(id, saved);

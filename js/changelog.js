@@ -7,6 +7,8 @@
 export const SERVER_API = 12;
 
 export const CHANGELOG = [
+  { version: 56, date: '2026-12-24', items: [['Added', 'A task can now be moved to another project from inside its project: its edit dialog has a “Project” choice at the top. Before, this was only possible from a person’s page.']],
+    use: 'Open the task, choose the new project, pick what it links to there, and save. Its parts stay behind, no longer linked to it.' },
   { version: 55, date: '2026-12-24', items: [['Fixed', 'The pop-up calendar for choosing a date now stays the same size for every month, so the dialog no longer shifts as you move between months.']] },
   { version: 54, date: '2026-12-24', items: [['Changed', 'The Calendar page’s “Tasks” switch is now labelled “Tasks without a phase”, to say what it shows.']] },
   { version: 53, date: '2026-12-24', api: 12, items: [['Added', 'A “Tasks” switch on the Calendar page. It marks, on each project’s row, the due dates of open tasks that are outside every phase. A task counts as inside a phase when it is linked to one, or is a part of a task that is.']],

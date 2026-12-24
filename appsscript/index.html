@@ -736,6 +736,8 @@ const __changelog = (() => {
 const SERVER_API = 12;
 
 const CHANGELOG = [
+  { version: 56, date: '2026-12-24', items: [['Added', 'A task can now be moved to another project from inside its project: its edit dialog has a “Project” choice at the top. Before, this was only possible from a person’s page.']],
+    use: 'Open the task, choose the new project, pick what it links to there, and save. Its parts stay behind, no longer linked to it.' },
   { version: 55, date: '2026-12-24', items: [['Fixed', 'The pop-up calendar for choosing a date now stays the same size for every month, so the dialog no longer shifts as you move between months.']] },
   { version: 54, date: '2026-12-24', items: [['Changed', 'The Calendar page’s “Tasks” switch is now labelled “Tasks without a phase”, to say what it shows.']] },
   { version: 53, date: '2026-12-24', api: 12, items: [['Added', 'A “Tasks” switch on the Calendar page. It marks, on each project’s row, the due dates of open tasks that are outside every phase. A task counts as inside a phase when it is linked to one, or is a part of a task that is.']],
@@ -2548,8 +2550,19 @@ function mountCanvas(root, source) {
     const canRemark = store.api >= 4 && card.type === 'task' && card.assignee && !flag(card.unseen) && (store.me.admin || store.me.name === card.assignee);
     const extra = canRemark ? { label: 'Mark as not yet seen', action: 'unseen' } : null;
     const noProject = byAssignee && card.type === 'task' && (store.api >= 9 || (!card.projectId && store.api >= 8));
+    let moveHere = !byAssignee && card.type === 'task' && store.api >= 9, others = [];
+    if (moveHere) {
+      const all = store.peekProjects() || await store.listProjects().catch(() => null);
+      if (!alive) return;
+      others = (all || []).filter(p => p.id === source.id || (!p.archived && !p.template)).map(p => ({ id: p.id, name: p.name }));
+      if (!others.some(p => p.id === source.id)) others.unshift({ id: source.id, name: title.textContent || 'This project' });
+      projects = others;
+      moveHere = !!all;
+    }
+    const here = byAssignee ? card.projectId || '' : source.id;
     const result = await cardEditor(card, false, { requirements: noProject ? [] : linkTargets(card), canDelete: store.me.canCreate && !isDocumentation(card), hideLinks: byAssignee && !noProject, latest, extra,
       ...(noProject ? { emptyLinks: filing.emptyLinks, loadTargets: pid => targetsIn(pid, id), projectChoice: { options: projects, value: card.projectId || '' } } : {}),
+      ...(moveHere ? { emptyLinks: filing.emptyLinks, loadTargets: pid => (pid === source.id ? Promise.resolve(linkTargets(card)) : targetsIn(pid, id)), projectChoice: { options: others, value: source.id } } : {}),
       project: byAssignee && card.projectId ? { name: card.projectName || 'its project', open: () => openProjectOf(card) } : null });
     if (!result || !alive) return;
     if (result.action === 'unseen') {
@@ -2580,12 +2593,14 @@ function mountCanvas(root, source) {
     const saved = { ...result.card, projectId: card.projectId };
     if (card.kind) saved.kind = card.kind;
     if (card.projectName) saved.projectName = card.projectName;
-    const chosen = noProject ? result.projectId || '' : card.projectId || '';
-    const moveTo = noProject && chosen !== (card.projectId || '') ? chosen : undefined;
+    const canMove = noProject || moveHere;
+    const chosen = canMove ? result.projectId || '' : here;
+    const moveTo = canMove && chosen !== here ? chosen : undefined;
     const moving = moveTo !== undefined;
-    if (moving && card.parts && card.parts.total) {
-      const n = card.parts.total;
-      const ok = await confirmDialog({ title: 'Move this task without its parts?', body: `It has ${n} part${n === 1 ? '' : 's'} in ${card.projectName || 'its project'}. ${n === 1 ? 'It' : 'They'} will stay there, no longer linked to it.`, confirmLabel: 'Move the task' });
+    const partCount = byAssignee ? (card.parts ? card.parts.total : 0) : partsOfTask(id).length;
+    if (moving && partCount) {
+      const n = partCount;
+      const ok = await confirmDialog({ title: 'Move this task without its parts?', body: `It has ${n} part${n === 1 ? '' : 's'} in ${byAssignee ? card.projectName || 'its project' : projectNameOf(source.id) || 'this project'}. ${n === 1 ? 'It' : 'They'} will stay there, no longer linked to it.`, confirmLabel: 'Move the task' });
       if (!alive || !ok) return;
     }
     if (moving) {
@@ -2605,6 +2620,15 @@ function mountCanvas(root, source) {
     if (byAssignee && saved.assignee !== source.name) {
       removeCard(id); refreshSelection(); empty.hidden = nodes.size > 0;
       commit(store.saveCard(card.projectId, payload), saved.assignee ? 'Reassigned to ' + saved.assignee : 'Unassigned', undo);
+      return;
+    }
+    if (moving && !byAssignee) {
+      removeCard(id);
+      for (const c of cards.values()) if (c.requirements) c.requirements = c.requirements.filter(r => r !== id);
+      syncParts(); syncLinks(); refreshSelection(); empty.hidden = nodes.size > 0;
+      const going = store.saveCard(source.id, payload);
+      commit(going, moveTo ? 'Moved to ' + saved.projectName : 'Taken out of this project', () => { if (alive) refresh(true); });
+      going.then(() => setTimeout(() => { if (alive) refresh(true); }, 500), () => {});
       return;
     }
     cards.set(id, saved);
